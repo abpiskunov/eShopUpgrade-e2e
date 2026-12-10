@@ -6,8 +6,31 @@ namespace eShopLegacyMVC.Models
 {
     public class CatalogDBContext : DbContext
     {
-        public CatalogDBContext() : base("name=CatalogDBContext")
+        public CatalogDBContext() : base(ResolveConnectionString())
         {
+        }
+
+        protected CatalogDBContext(string connectionString) : base(connectionString)
+        {
+        }
+
+        // Connection string is supplied by the environment (App Service connection strings
+        // are exposed as SQLAZURECONNSTR_/SQLCONNSTR_/CUSTOMCONNSTR_ variables, or set
+        // CatalogDBContext directly; Key Vault references are resolved by the platform).
+        static string ResolveConnectionString()
+        {
+            foreach (var prefix in new[] { "SQLAZURECONNSTR_", "SQLCONNSTR_", "CUSTOMCONNSTR_", "" })
+            {
+                var value = System.Environment.GetEnvironmentVariable(prefix + "CatalogDBContext");
+                if (!string.IsNullOrWhiteSpace(value)) return value;
+            }
+
+            var configured = System.Configuration.ConfigurationManager.ConnectionStrings["CatalogDBContext"];
+            if (configured != null && !string.IsNullOrWhiteSpace(configured.ConnectionString))
+                return configured.ConnectionString;
+
+            throw new System.InvalidOperationException(
+                "No connection string configured for CatalogDBContext. Set the 'CatalogDBContext' connection string in the environment (e.g. an Azure SQL connection string in App Service settings).");
         }
 
         public DbSet<CatalogItem> CatalogItems { get; set; }

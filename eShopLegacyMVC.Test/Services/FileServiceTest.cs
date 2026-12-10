@@ -79,6 +79,22 @@ namespace eShopLegacyMVC.Test.Services
         }
 
         [TestMethod]
+        public void Create_ReadsBasePathFromAppServiceSettingName()
+        {
+            Environment.SetEnvironmentVariable("Files_BasePath", _testBasePath);
+            try
+            {
+                var files = FileService.Create().ListFiles();
+
+                Assert.AreEqual(_testFiles.Length, files.Count());
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("Files_BasePath", null);
+            }
+        }
+
+        [TestMethod]
         public void DownloadFile_WithExistingFile_ReturnsFileContent()
         {
             // Arrange
