@@ -25,9 +25,9 @@ namespace eShopLegacyMVC.Models
             {
                 if (_zipCode is null)
                 {
-                    var baseUrl = System.Configuration.ConfigurationManager.AppSettings["UserLookup:BaseUrl"];
+                    var baseUrl = eShopLegacyMVC.Services.AppSettings.Get("UserLookup:BaseUrl");
                     if (string.IsNullOrWhiteSpace(baseUrl))
-                        throw new System.InvalidOperationException("The 'UserLookup:BaseUrl' app setting is not configured.");
+                        throw new System.InvalidOperationException("The 'UserLookup:BaseUrl' app setting is not configured (App Service setting name: UserLookup_BaseUrl).");
                     var uri = string.Format("{0}/UserLookup.svc/zipCode?id={1}", baseUrl.TrimEnd('/'), Id);
                     var req = HttpWebRequest.Create(uri) as HttpWebRequest;
                     req.Method = "GET";

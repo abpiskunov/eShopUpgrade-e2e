@@ -78,7 +78,7 @@ namespace eShopLegacyMVC.Controllers
 
         private void QueueItemCreatedMessage(CatalogItem catalogItem)
         {
-            using (var queue = new MessageQueue(ConfigurationManager.AppSettings["NewItemQueuePath"]))
+            using (var queue = new MessageQueue(AppSettings.Get("NewItemQueuePath")))
             {
                 var message = new Message
                 {

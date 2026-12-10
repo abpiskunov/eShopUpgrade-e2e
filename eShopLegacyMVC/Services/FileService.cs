@@ -27,10 +27,10 @@ namespace eShopLegacyMVC.Services
         public static FileService Create() =>
             new FileService(new FileServiceConfiguration
             {
-                BasePath = ConfigurationManager.AppSettings["Files:BasePath"],
-                ServiceAccountUsername = ConfigurationManager.AppSettings["Files:ServiceAccountUsername"],
-                ServiceAccountDomain = ConfigurationManager.AppSettings["Files:ServiceAccountDomain"],
-                ServiceAccountPassword = ConfigurationManager.AppSettings["Files:ServiceAccountPassword"]
+                BasePath = AppSettings.Get("Files:BasePath"),
+                ServiceAccountUsername = AppSettings.Get("Files:ServiceAccountUsername"),
+                ServiceAccountDomain = AppSettings.Get("Files:ServiceAccountDomain"),
+                ServiceAccountPassword = AppSettings.Get("Files:ServiceAccountPassword")
             });
 
         public IEnumerable<string> ListFiles()
