@@ -10,6 +10,10 @@ namespace eShopLegacyMVC.Models
         {
         }
 
+        protected CatalogDBContext(string connectionString) : base(connectionString)
+        {
+        }
+
         // Connection string is supplied by the environment (App Service connection strings
         // are exposed as SQLAZURECONNSTR_/SQLCONNSTR_/CUSTOMCONNSTR_ variables, or set
         // CatalogDBContext directly; Key Vault references are resolved by the platform).

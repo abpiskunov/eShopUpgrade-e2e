@@ -81,7 +81,7 @@ namespace eShopLegacyMVC.Test.Models
     }    // A test-specific implementation of CatalogDBContext that avoids hitting the database
     public class InMemoryCatalogDBContext : CatalogDBContext
     {
-        public InMemoryCatalogDBContext() : base()
+        public InMemoryCatalogDBContext() : base("Server=tcp:unused.invalid;Database=unused")
         {
             // Disable database initialization for tests
             Database.SetInitializer<InMemoryCatalogDBContext>(null);

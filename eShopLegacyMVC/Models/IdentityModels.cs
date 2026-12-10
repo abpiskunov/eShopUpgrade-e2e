@@ -25,7 +25,10 @@ namespace eShopLegacyMVC.Models
             {
                 if (_zipCode is null)
                 {
-                    var uri = string.Format("http://10.0.0.42/UserLookup.svc/zipCode?id={0}", Id);
+                    var baseUrl = System.Configuration.ConfigurationManager.AppSettings["UserLookup:BaseUrl"];
+                    if (string.IsNullOrWhiteSpace(baseUrl))
+                        throw new System.InvalidOperationException("The 'UserLookup:BaseUrl' app setting is not configured.");
+                    var uri = string.Format("{0}/UserLookup.svc/zipCode?id={1}", baseUrl.TrimEnd('/'), Id);
                     var req = HttpWebRequest.Create(uri) as HttpWebRequest;
                     req.Method = "GET";
                     req.ServicePoint.Expect100Continue = false;
@@ -46,8 +49,25 @@ namespace eShopLegacyMVC.Models
     public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     {
         public ApplicationDbContext()
-            : base("IdentityDBContext", throwIfV1Schema: false)
+            : base(ResolveConnectionString(), throwIfV1Schema: false)
         {
+        }
+
+        // App Service exposes connection strings as SQLAZURECONNSTR_/SQLCONNSTR_/CUSTOMCONNSTR_ variables.
+        static string ResolveConnectionString()
+        {
+            foreach (var prefix in new[] { "SQLAZURECONNSTR_", "SQLCONNSTR_", "CUSTOMCONNSTR_", "" })
+            {
+                var value = System.Environment.GetEnvironmentVariable(prefix + "IdentityDBContext");
+                if (!string.IsNullOrWhiteSpace(value)) return value;
+            }
+
+            var configured = System.Configuration.ConfigurationManager.ConnectionStrings["IdentityDBContext"];
+            if (configured != null && !string.IsNullOrWhiteSpace(configured.ConnectionString))
+                return configured.ConnectionString;
+
+            throw new System.InvalidOperationException(
+                "No connection string configured for IdentityDBContext. Set it in the environment (e.g. an Azure SQL connection string in App Service settings).");
         }
 
         public static ApplicationDbContext Create()
