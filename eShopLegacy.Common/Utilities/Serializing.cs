@@ -1,5 +1,5 @@
-﻿using System.IO;
-using System.Runtime.Serialization.Formatters.Binary;
+using System.IO;
+using System.Text.Json;
 
 namespace eShopLegacy.Utilities
 {
@@ -8,17 +8,18 @@ namespace eShopLegacy.Utilities
         public Stream SerializeBinary(object input)
         {
             var stream = new MemoryStream();
-            var binaryFormatter = new BinaryFormatter();
-            binaryFormatter.Serialize(stream, input);
+            JsonSerializer.Serialize(stream, input, input.GetType());
             stream.Seek(0, SeekOrigin.Begin);
             return stream;
         }
 
+        /// <summary>
+        /// Reads JSON from the stream. The original type is not restored; the result is a <see cref="JsonElement"/>.
+        /// </summary>
         public object DeserializeBinary(Stream stream)
         {
-            var binaryFormatter = new BinaryFormatter();
             stream.Seek(0, SeekOrigin.Begin);
-            return binaryFormatter.UnsafeDeserialize(stream, null);
+            return JsonSerializer.Deserialize<JsonElement>(stream);
         }
     }
 }
