@@ -3,57 +3,18 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
 using System.Text;
-using System.Threading;
 using System.Threading.Tasks;
-using DotNet.Testcontainers.Builders;
-using DotNet.Testcontainers.Configurations;
-using DotNet.Testcontainers.Containers;
-using eShopLegacy.Catalog.Infrastructure;
 using eShopLegacy.Catalog.Initialization;
+using eShopLegacy.Catalog.Infrastructure;
 using eShopLegacy.Catalog.Seeding;
-using eShopLegacy.Common.Storage;
 using eShopLegacyMVC.Models;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace eShopLegacy.Shared.Tests.Catalog.Integration;
-
-[TestClass]
-public sealed class CatalogIntegrationTestEnvironment
-{
-    private const string SqlServerPassword = "yourStrong(!)Password1";
-    internal static MsSqlTestcontainer? SqlServerContainer { get; private set; }
-
-    [AssemblyInitialize]
-    public static async Task Initialize(TestContext context)
-    {
-        var configuration = new MsSqlTestcontainerConfiguration
-        {
-            Password = SqlServerPassword
-        };
-
-        SqlServerContainer = new TestcontainersBuilder<MsSqlTestcontainer>()
-            .WithDatabase(configuration)
-            .WithImage("mcr.microsoft.com/mssql/server:2022-latest")
-            .WithCleanUp(true)
-            .Build();
-        await SqlServerContainer.StartAsync().ConfigureAwait(false);
-    }
-
-    [AssemblyCleanup]
-    public static async Task Cleanup()
-    {
-        if (SqlServerContainer != null)
-        {
-            await SqlServerContainer.DisposeAsync().ConfigureAwait(false);
-            SqlServerContainer = null;
-        }
-    }
-}
 
 [TestClass]
 public sealed class CatalogSchemaDeploymentTests
@@ -66,16 +27,44 @@ public sealed class CatalogSchemaDeploymentTests
 
         var initializer = CatalogTestHelpers.CreateInitializationService(database.ConnectionString);
         await initializer.InitializeAsync().ConfigureAwait(false);
-
         var before = await CatalogStateSnapshot.CaptureAsync(database.ConnectionString).ConfigureAwait(false);
 
         await database.ExecuteDeploymentAsync().ConfigureAwait(false);
-
         var after = await CatalogStateSnapshot.CaptureAsync(database.ConnectionString).ConfigureAwait(false);
 
         CollectionAssert.AreEqual(before.Brands.ToList(), after.Brands.ToList());
         CollectionAssert.AreEqual(before.Types.ToList(), after.Types.ToList());
         CollectionAssert.AreEqual(before.Items.ToList(), after.Items.ToList());
+    }
+
+    [TestMethod]
+    public async Task Deployment_preserves_catalog_metadata()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync().ConfigureAwait(false);
+        await database.ExecuteDeploymentAsync().ConfigureAwait(false);
+        var before = await CatalogMetadataSnapshot.CaptureAsync(database.ConnectionString).ConfigureAwait(false);
+
+        await database.ExecuteDeploymentAsync().ConfigureAwait(false);
+        var after = await CatalogMetadataSnapshot.CaptureAsync(database.ConnectionString).ConfigureAwait(false);
+
+        CollectionAssert.AreEqual(before.Columns.ToList(), after.Columns.ToList());
+        CollectionAssert.AreEqual(before.ForeignKeys.ToList(), after.ForeignKeys.ToList());
+        CollectionAssert.AreEqual(before.Sequences.ToList(), after.Sequences.ToList());
+    }
+
+    [TestMethod]
+    public async Task Deployment_detects_incompatible_schema_changes()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync().ConfigureAwait(false);
+        await database.ExecuteDeploymentAsync().ConfigureAwait(false);
+
+        // simulate a manual change that violates the EF6 metadata contract
+        await database.ExecuteAsync("ALTER TABLE dbo.Catalog ALTER COLUMN Price decimal(10, 2) NOT NULL;")
+            .ConfigureAwait(false);
+
+        var failure = await Assert.ThrowsExceptionAsync<SqlException>(
+            () => database.ExecuteDeploymentAsync()).ConfigureAwait(false);
+        StringAssert.Contains(failure.Message, "CatalogSchema", StringComparison.OrdinalIgnoreCase);
     }
 }
 
@@ -92,10 +81,9 @@ public sealed class CatalogSequenceAllocationTests
         await initializer.InitializeAsync().ConfigureAwait(false);
         await database.ExecuteAsync("DELETE FROM dbo.Catalog;").ConfigureAwait(false);
 
-        var concurrent = Task.WhenAll(
+        await Task.WhenAll(
             InsertWithEfCoreAsync(database.ConnectionString, 24, "EFCORE-A"),
-            InsertWithLegacyAsync(database.ConnectionString, 24, "LEGACY-A"));
-        await concurrent.ConfigureAwait(false);
+            InsertWithLegacyAsync(database.ConnectionString, 24, "LEGACY-A")).ConfigureAwait(false);
 
         await InsertWithEfCoreAsync(database.ConnectionString, 6, "EFCORE-RESTART").ConfigureAwait(false);
         await InsertWithLegacyAsync(database.ConnectionString, 6, "LEGACY-RESTART").ConfigureAwait(false);
@@ -121,7 +109,22 @@ public sealed class CatalogSequenceAllocationTests
 
         var overflow = await Assert.ThrowsExceptionAsync<OverflowException>(
             () => InsertWithEfCoreAsync(database.ConnectionString, 1, "OVERFLOW")).ConfigureAwait(false);
-        StringAssert.Contains(overflow.Message, "Sequence allocation exceeded", StringComparison.OrdinalIgnoreCase);
+        StringAssert.Contains(overflow.Message, "Sequence allocation would exceed the maximum Int32 value.", StringComparison.Ordinal);
+    }
+
+    [TestMethod]
+    public async Task Legacy_block_reservation_detects_int32_overflow()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync().ConfigureAwait(false);
+        await database.ExecuteDeploymentAsync().ConfigureAwait(false);
+        var initializer = CatalogTestHelpers.CreateInitializationService(database.ConnectionString);
+        await initializer.InitializeAsync().ConfigureAwait(false);
+        await database.ExecuteAsync("DELETE FROM dbo.Catalog;").ConfigureAwait(false);
+        await database.ExecuteAsync("ALTER SEQUENCE dbo.catalog_hilo RESTART WITH 2147483640;").ConfigureAwait(false);
+
+        var overflow = await Assert.ThrowsExceptionAsync<OverflowException>(
+            () => InsertWithLegacyAsync(database.ConnectionString, 5, "LEGACY-OVERFLOW")).ConfigureAwait(false);
+        StringAssert.Contains(overflow.Message, "Sequence allocation would exceed the maximum Int32 value.", StringComparison.Ordinal);
     }
 
     private static async Task InsertWithEfCoreAsync(string connectionString, int count, string namePrefix)
@@ -178,7 +181,7 @@ public sealed class CatalogSequenceAllocationTests
         var value = Convert.ToInt64(result);
         if (value > int.MaxValue)
         {
-            throw new OverflowException("Sequence allocation exceeded Int32.MaxValue.");
+            throw new OverflowException("Sequence allocation would exceed the maximum Int32 value.");
         }
 
         return (int)value;
@@ -226,6 +229,35 @@ public sealed class CatalogInitializationServiceIntegrationTests
     }
 
     [TestMethod]
+    public async Task Custom_initialization_is_repeatable_without_duplicates()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync().ConfigureAwait(false);
+        await database.ExecuteDeploymentAsync().ConfigureAwait(false);
+
+        var provider = new InMemoryCatalogSeedFileProvider(
+            TestCatalogSeedFiles.BrandsCsv,
+            TestCatalogSeedFiles.TypesCsv,
+            TestCatalogSeedFiles.ItemsCsv,
+            TestCatalogSeedFiles.CreateArchive(("custom.png", Encoding.UTF8.GetBytes("png1"))));
+        var storage = new RecordingPictureStorage();
+        var initializer = CatalogTestHelpers.CreateInitializationService(
+            database.ConnectionString,
+            new CatalogSeedOptions { UseCustomizationData = true },
+            provider,
+            new BlobCatalogPictureSink(storage));
+
+        await initializer.InitializeAsync().ConfigureAwait(false);
+        await initializer.InitializeAsync().ConfigureAwait(false);
+
+        var snapshot = await CatalogStateSnapshot.CaptureAsync(database.ConnectionString).ConfigureAwait(false);
+        Assert.AreEqual(1, snapshot.Items.Count);
+        CollectionAssert.AreEquivalent(
+            new[] { "custom.png" },
+            storage.Files.Keys.ToArray(),
+            "Picture sink should only overwrite provided entries.");
+    }
+
+    [TestMethod]
     public async Task Missing_customization_archive_rolls_back_and_recovers_with_valid_inputs()
     {
         await using var database = await SqlServerTestDatabase.CreateAsync().ConfigureAwait(false);
@@ -264,6 +296,50 @@ public sealed class CatalogInitializationServiceIntegrationTests
         Assert.AreEqual(1, populatedSnapshot.Items.Count);
         Assert.AreEqual("Custom Item", populatedSnapshot.Items[0].Name);
         Assert.IsTrue(recordingStorage.Files.ContainsKey("custom.png"));
+    }
+
+    [TestMethod]
+    public async Task Invalid_customization_csv_rolls_back_and_reports_failure()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync().ConfigureAwait(false);
+        await database.ExecuteDeploymentAsync().ConfigureAwait(false);
+
+        const string invalidItems =
+            "catalogtypename,catalogbrandname,description,name,price,picturefilename\r\n" +
+            "Poster,UnknownBrand,Bad item,Bad,42.50,bad.png\r\n";
+        var provider = new InMemoryCatalogSeedFileProvider(
+            TestCatalogSeedFiles.BrandsCsv,
+            TestCatalogSeedFiles.TypesCsv,
+            invalidItems,
+            TestCatalogSeedFiles.CreateArchive(("bad.png", Encoding.UTF8.GetBytes("bad"))));
+
+        var initializer = CatalogTestHelpers.CreateInitializationService(
+            database.ConnectionString,
+            new CatalogSeedOptions { UseCustomizationData = true },
+            provider,
+            new BlobCatalogPictureSink(new RecordingPictureStorage()));
+
+        await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => initializer.InitializeAsync()).ConfigureAwait(false);
+        var snapshot = await CatalogStateSnapshot.CaptureAsync(database.ConnectionString).ConfigureAwait(false);
+        Assert.AreEqual(0, snapshot.Items.Count, "Invalid CSV must fully roll back.");
+    }
+
+    [TestMethod]
+    public async Task UseMockData_bypasses_initialization()
+    {
+        await using var database = await SqlServerTestDatabase.CreateAsync().ConfigureAwait(false);
+        await database.ExecuteDeploymentAsync().ConfigureAwait(false);
+
+        var initializer = CatalogTestHelpers.CreateInitializationService(
+            database.ConnectionString,
+            new CatalogSeedOptions(),
+            provider: EmbeddedCatalogSeedFileProvider.Instance,
+            pictureSink: NullCatalogPictureSink.Instance,
+            new CatalogInitializationOptions { UseMockData = true });
+
+        await initializer.InitializeAsync().ConfigureAwait(false);
+        var snapshot = await CatalogStateSnapshot.CaptureAsync(database.ConnectionString).ConfigureAwait(false);
+        Assert.AreEqual(0, snapshot.Items.Count);
     }
 
     [TestMethod]
@@ -326,236 +402,6 @@ public sealed class BlobCatalogPictureSinkTests
         CollectionAssert.Contains(storage.Files.Keys.ToArray(), "first.png");
         CollectionAssert.Contains(storage.Files.Keys.ToArray(), "second.png");
         CollectionAssert.AreEqual(Encoding.UTF8.GetBytes("first-update"), storage.Files["first.png"]);
-    }
-}
-
-internal static class CatalogTestHelpers
-{
-    public static DbContextOptions<CatalogDbContext> CreateOptions(string connectionString) =>
-        new DbContextOptionsBuilder<CatalogDbContext>()
-            .UseSqlServer(connectionString, sql => sql.EnableRetryOnFailure())
-            .Options;
-
-    public static CatalogInitializationService CreateInitializationService(
-        string connectionString,
-        CatalogSeedOptions? seedOptions = null,
-        ICatalogSeedFileProvider? provider = null,
-        ICatalogPictureSink? pictureSink = null)
-    {
-        return new CatalogInitializationService(
-            CreateOptions(connectionString),
-            seedOptions ?? new CatalogSeedOptions(),
-            provider ?? EmbeddedCatalogSeedFileProvider.Instance,
-            pictureSink ?? NullCatalogPictureSink.Instance,
-            new CatalogItemHiLoSequence(),
-            new CatalogInitializationOptions
-            {
-                CommandTimeout = TimeSpan.FromSeconds(30),
-                LockTimeout = TimeSpan.FromSeconds(30)
-            });
-    }
-}
-
-internal sealed record CatalogStateSnapshot(
-    IReadOnlyList<CatalogPrincipalSnapshot> Brands,
-    IReadOnlyList<CatalogPrincipalSnapshot> Types,
-    IReadOnlyList<CatalogItemSnapshot> Items)
-{
-    public static async Task<CatalogStateSnapshot> CaptureAsync(string connectionString)
-    {
-        var options = CatalogTestHelpers.CreateOptions(connectionString);
-        await using var context = new CatalogDbContext(options);
-
-        var brands = await context.CatalogBrands.AsNoTracking()
-            .OrderBy(b => b.Id)
-            .Select(b => new CatalogPrincipalSnapshot(b.Id, b.Brand))
-            .ToListAsync().ConfigureAwait(false);
-
-        var types = await context.CatalogTypes.AsNoTracking()
-            .OrderBy(t => t.Id)
-            .Select(t => new CatalogPrincipalSnapshot(t.Id, t.Type))
-            .ToListAsync().ConfigureAwait(false);
-
-        var items = await context.CatalogItems.AsNoTracking()
-            .OrderBy(i => i.Id)
-            .Select(i => new CatalogItemSnapshot(i.Id, i.CatalogBrandId, i.CatalogTypeId, i.Price, i.Name))
-            .ToListAsync().ConfigureAwait(false);
-
-        return new CatalogStateSnapshot(brands, types, items);
-    }
-}
-
-internal sealed record CatalogPrincipalSnapshot(int Id, string Name);
-
-internal sealed record CatalogItemSnapshot(int Id, int BrandId, int TypeId, decimal Price, string Name);
-
-internal sealed class NullCatalogPictureSink : ICatalogPictureSink
-{
-    public static NullCatalogPictureSink Instance { get; } = new();
-    private NullCatalogPictureSink()
-    {
-    }
-
-    public void ReplacePicturesFromArchive(Stream archiveStream)
-    {
-    }
-}
-
-internal sealed class RecordingPictureStorage : IPictureStorage
-{
-    private readonly Dictionary<string, byte[]> _files;
-    private int _failuresRemaining;
-
-    public RecordingPictureStorage(int failuresBeforeSuccess = 0, IDictionary<string, byte[]>? existingObjects = null)
-    {
-        _failuresRemaining = failuresBeforeSuccess;
-        _files = existingObjects != null
-            ? new Dictionary<string, byte[]>(existingObjects, StringComparer.OrdinalIgnoreCase)
-            : new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-    }
-
-    public IReadOnlyDictionary<string, byte[]> Files => _files;
-
-    public Task UploadAsync(NamedStreamUpload picture, CancellationToken cancellationToken = default)
-    {
-        if (_failuresRemaining > 0)
-        {
-            _failuresRemaining--;
-            throw new InvalidOperationException("Simulated upload failure.");
-        }
-
-        using var buffer = new MemoryStream();
-        picture.Content.CopyTo(buffer);
-        _files[picture.FileName] = buffer.ToArray();
-        return Task.CompletedTask;
-    }
-
-    public Task<StoredFileDownload> DownloadAsync(string fileName, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException();
-}
-
-internal sealed class InMemoryCatalogSeedFileProvider : ICatalogSeedFileProvider
-{
-    private readonly byte[]? _brands;
-    private readonly byte[]? _types;
-    private readonly byte[]? _items;
-    private readonly byte[]? _archive;
-
-    public InMemoryCatalogSeedFileProvider(string? brandsCsv, string? typesCsv, string? itemsCsv, byte[]? archiveBytes)
-    {
-        _brands = Encode(brandsCsv);
-        _types = Encode(typesCsv);
-        _items = Encode(itemsCsv);
-        _archive = archiveBytes;
-    }
-
-    public Stream? OpenCatalogBrandsCsv() => Clone(_brands);
-
-    public Stream? OpenCatalogTypesCsv() => Clone(_types);
-
-    public Stream? OpenCatalogItemsCsv() => Clone(_items);
-
-    public Stream? OpenCatalogItemsArchive() => Clone(_archive);
-
-    private static byte[]? Encode(string? text) => text == null ? null : Encoding.UTF8.GetBytes(text);
-
-    private static Stream? Clone(byte[]? bytes) =>
-        bytes == null ? null : new MemoryStream(bytes, writable: false);
-}
-
-internal static class TestCatalogSeedFiles
-{
-    public const string BrandsCsv = "catalogbrand\r\nContoso\r\nFabrikam\r\n";
-    public const string TypesCsv = "catalogtype\r\nPoster\r\nSticker\r\n";
-    public const string ItemsCsv =
-        "catalogtypename,catalogbrandname,description,name,price,picturefilename\r\n" +
-        "Poster,Contoso,Custom item,Custom Item,42.50,custom.png\r\n";
-
-    public static byte[] CreateArchive(params (string name, byte[] content)[] entries)
-    {
-        using var buffer = new MemoryStream();
-        using (var archive = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
-        {
-            foreach (var entry in entries)
-            {
-                var zipEntry = archive.CreateEntry(entry.name);
-                using var entryStream = zipEntry.Open();
-                entryStream.Write(entry.content, 0, entry.content.Length);
-            }
-        }
-
-        return buffer.ToArray();
-    }
-}
-
-internal sealed class SqlServerTestDatabase : IAsyncDisposable
-{
-    private readonly MsSqlTestcontainer _container;
-    private readonly string _databaseName;
-
-    private SqlServerTestDatabase(MsSqlTestcontainer container, string databaseName, string connectionString)
-    {
-        _container = container;
-        _databaseName = databaseName;
-        ConnectionString = connectionString;
-    }
-
-    public string ConnectionString { get; }
-
-    public static async Task<SqlServerTestDatabase> CreateAsync()
-    {
-        var container = CatalogIntegrationTestEnvironment.SqlServerContainer
-            ?? throw new InvalidOperationException("SQL Server container is not initialized.");
-        var databaseName = "Catalog" + Guid.NewGuid().ToString("N");
-        var masterConnection = container.ConnectionString;
-
-        await using (var connection = new SqlConnection(masterConnection))
-        {
-            await connection.OpenAsync().ConfigureAwait(false);
-            await using var command = connection.CreateCommand();
-            command.CommandText = $"CREATE DATABASE [{databaseName}]";
-            await command.ExecuteNonQueryAsync().ConfigureAwait(false);
-        }
-
-        var builder = new SqlConnectionStringBuilder(masterConnection)
-        {
-            InitialCatalog = databaseName
-        };
-
-        return new SqlServerTestDatabase(container, databaseName, builder.ConnectionString);
-    }
-
-    public async Task ExecuteDeploymentAsync()
-    {
-        await ExecuteAsync(CatalogSchemaScripts.Deployment).ConfigureAwait(false);
-    }
-
-    public async Task ExecuteAsync(string sql)
-    {
-        await using var connection = new SqlConnection(ConnectionString);
-        await connection.OpenAsync().ConfigureAwait(false);
-        await using var command = connection.CreateCommand();
-        command.CommandText = sql;
-        command.CommandTimeout = 120;
-        await command.ExecuteNonQueryAsync().ConfigureAwait(false);
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        await using var connection = new SqlConnection(_container.ConnectionString);
-        await connection.OpenAsync().ConfigureAwait(false);
-        await using var command = connection.CreateCommand();
-        command.CommandText = $"""
-            IF EXISTS (SELECT 1 FROM sys.databases WHERE name = @name)
-            BEGIN
-                DECLARE @sql nvarchar(max) =
-                    'ALTER DATABASE [' + @name + '] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [' + @name + ']';
-                EXEC (@sql);
-            END
-            """;
-        command.Parameters.AddWithValue("@name", _databaseName);
-        command.CommandTimeout = 120;
-        await command.ExecuteNonQueryAsync().ConfigureAwait(false);
     }
 }
 #endif

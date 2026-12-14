@@ -5,7 +5,7 @@
 - **Single deployment owner.** Wave 1’s EF Core host owns catalog schema deployments during the shared-database overlap. No other service should run `CatalogSchemaScripts.Deployment`; all other processes call only the initializer. The batch acquires an application lock (`CatalogSchemaDeployment`), runs inside a single transaction with `XACT_ABORT ON`, and fails fast when another deployment is in flight.
 - **Additive-only batch.** `Catalog.Schema.sql` plus the three catalog hi/lo sequences are embedded under `eShopLegacy.Resources.Sql.*`. The batch executes each script with `EXEC(N'...')` and never issues `DROP`, `TRUNCATE`, `DELETE`, or `RESET`. Sequence definitions keep `INCREMENT BY 10` so legacy EF6 allocation blocks stay valid.
 - **Preflight guard.** `Catalog.Preflight.sql` runs inside the same transaction. It checks that required tables, columns, foreign keys and decimal(18,2) price columns match the legacy metadata. If the schema diverged (for example, identity columns or wrong FK cascade modes) the batch throws before touching data.
-- **Separation from startup.** `CatalogInitializationService` never calls the deployment batch. Hosts must run the deployment command (for example `dotnet script CatalogDeployment.csx` or `sqlcmd -b -i CatalogDeployment.sql`) under controlled change windows after taking backups of the catalog schema.
+- **Separation from startup.** `CatalogInitializationService` never calls the deployment batch. Hosts must run the deployment SQL (the literal string exposed by `[eShopLegacy.Catalog.Seeding.CatalogSchemaScripts]::Deployment`) under controlled change windows after taking backups of the catalog schema. A typical invocation is `powershell -Command "& {Add-Type -Path .\eShopLegacy.Common\bin\Release\net10.0\eShopLegacy.Common.dll; $sql=[eShopLegacy.Catalog.Seeding.CatalogSchemaScripts]::Deployment; sqlcmd -S <server> -d <database> -b -Q $sql}"`.
 - **Rollback expectations.** Because the batch is fully transactional, failure before `COMMIT` automatically rolls back changes. When the preflight detects incompatible populated schemas, stop the rollout, restore from backup, and coordinate with the other host to resolve the mismatch before retrying.
 
 ## Initialization, seeds and blob sinks
@@ -29,14 +29,17 @@
 
 - **Schema deployment (SQLCMD example):**
   ```powershell
-  sqlcmd -S <server> -d <database> -b -Q "$(Get-Content CatalogDeployment.sql -Raw)"
+  Add-Type -Path .\eShopLegacy.Common\bin\Release\net10.0\eShopLegacy.Common.dll
+  $deployment = [eShopLegacy.Catalog.Seeding.CatalogSchemaScripts]::Deployment
+  sqlcmd -S <server> -d <database> -b -Q $deployment
   ```
   Replace `<server>` / `<database>` with the shared catalog database. Ensure the login has rights to create tables, sequences and application locks.
-- **Initialization smoke test (hosted app):**
+- **Initialization smoke tests (shared library suites):**
   ```powershell
   dotnet test eShopLegacy.Shared.Tests/eShopLegacy.Shared.Tests.csproj -f net10.0 --filter Catalog
+  dotnet test eShopLegacy.Shared.Tests/eShopLegacy.Shared.Tests.csproj -f net472 --filter CatalogIntegration
   ```
-  This suite provisions real SQL Server and Blob fakes via Testcontainers, verifies sequences survive EF6/EF Core interleaving, and exercises retry paths (missing ZIP, failed upload, repeated initialization).
+  The net10.0 target provisions real SQL Server via Testcontainers, verifies EF Core + legacy writers interleave, asserts failure recovery (missing ZIP, invalid CSV, picture upload errors) and ensures metadata preflight rejects incompatible schemas. The net472 target runs the EF6 `CatalogDataSeeder` against the same SQL container to prove the legacy writer honors the shared sequences and Blob contract.
 - **Blob verification.** After a customization initialization run, use `Get-AzStorageBlob` (or the storage provider’s CLI) to confirm that only the files present in the ZIP changed and that unrelated objects remain untouched.
 
 ## Secrets, prerequisites and handoff

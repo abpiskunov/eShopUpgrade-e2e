@@ -34,7 +34,7 @@ public static class CatalogSequenceExecutor
     {
         if (value > int.MaxValue)
         {
-            throw new OverflowException($"Sequence {sequenceName} exceeded Int32.MaxValue.");
+            throw new OverflowException("Sequence allocation would exceed the maximum Int32 value.");
         }
 
         if (value < int.MinValue)
@@ -129,7 +129,7 @@ public static class CatalogSequenceExecutor
     {
         if (value > int.MaxValue)
         {
-            throw new OverflowException($"Sequence {sequenceName} exceeded Int32.MaxValue.");
+            throw new OverflowException("Sequence allocation would exceed the maximum Int32 value.");
         }
 
         if (value < int.MinValue)

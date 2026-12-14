@@ -50,7 +50,7 @@ public abstract class HiLoSequenceGenerator
 
             if (_current == int.MaxValue)
             {
-                throw new OverflowException("Sequence allocation exceeded Int32.MaxValue.");
+                throw new OverflowException("Sequence allocation would exceed the maximum Int32 value.");
             }
 
             _remaining--;
