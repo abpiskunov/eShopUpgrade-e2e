@@ -1,5 +1,8 @@
 #if NET10_0_OR_GREATER
+#nullable enable
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -7,6 +10,7 @@ using eShopLegacy.Catalog.Initialization;
 using eShopLegacy.Catalog.Infrastructure;
 using eShopLegacy.Catalog.Seeding;
 using eShopLegacy.Shared.Tests.Catalog.Integration;
+using eShopLegacyMVC.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -150,6 +154,79 @@ public sealed class CatalogInitializationServiceTests
         CollectionAssert.AreEqual(new[] { "custom.png" }, storage.Files.Keys.ToArray());
     }
 
+    [TestMethod]
+    public async Task Default_initialization_reserves_item_sequence_for_future_writes()
+    {
+        var options = CreateOptions();
+        var recorder = new RecordingSequenceValueSource();
+        var service = CreateService(options, sequenceValues: recorder);
+
+        await service.InitializeAsync().ConfigureAwait(false);
+        Assert.IsTrue(
+            recorder.GetReservationCount(CatalogSequenceNames.CatalogItems) > 0,
+            "Seed items must reserve catalog hi/lo blocks.");
+
+        await using var context = new CatalogDbContext(options);
+        CatalogSequenceValueSourceRegistry.Set(context, recorder);
+        var brandId = await context.CatalogBrands.Select(b => b.Id).FirstAsync().ConfigureAwait(false);
+        var typeId = await context.CatalogTypes.Select(t => t.Id).FirstAsync().ConfigureAwait(false);
+        context.CatalogItems.Add(new CatalogItem
+        {
+            CatalogBrandId = brandId,
+            CatalogTypeId = typeId,
+            AvailableStock = 1,
+            Description = "runtime insert",
+            Name = "runtime insert",
+            PictureFileName = "runtime.png",
+            Price = 9.99m
+        });
+        await context.SaveChangesAsync().ConfigureAwait(false);
+
+        var ids = await context.CatalogItems.Select(i => i.Id).ToListAsync().ConfigureAwait(false);
+        Assert.AreEqual(ids.Count, ids.Distinct().Count(), "Post-seed insert must not duplicate IDs.");
+        Assert.AreEqual(13, ids.Count);
+    }
+
+    [TestMethod]
+    public async Task Value_generator_uses_context_specific_sources()
+    {
+        var optionsA = CreateOptions();
+        var sourceA = new OffsetSequenceValueSource(0);
+        await using var contextA = new CatalogDbContext(optionsA);
+        CatalogSequenceValueSourceRegistry.Set(contextA, sourceA);
+        await SeedPrincipalsAsync(contextA).ConfigureAwait(false);
+        contextA.CatalogItems.Add(new CatalogItem
+        {
+            CatalogBrandId = 1,
+            CatalogTypeId = 1,
+            AvailableStock = 1,
+            Description = "A",
+            Name = "A",
+            PictureFileName = "a.png",
+            Price = 5
+        });
+        await contextA.SaveChangesAsync().ConfigureAwait(false);
+        Assert.AreEqual(0, contextA.CatalogItems.Single().Id);
+
+        var optionsB = CreateOptions();
+        var sourceB = new OffsetSequenceValueSource(1_000);
+        await using var contextB = new CatalogDbContext(optionsB);
+        CatalogSequenceValueSourceRegistry.Set(contextB, sourceB);
+        await SeedPrincipalsAsync(contextB).ConfigureAwait(false);
+        contextB.CatalogItems.Add(new CatalogItem
+        {
+            CatalogBrandId = 1,
+            CatalogTypeId = 1,
+            AvailableStock = 1,
+            Description = "B",
+            Name = "B",
+            PictureFileName = "b.png",
+            Price = 6
+        });
+        await contextB.SaveChangesAsync().ConfigureAwait(false);
+        Assert.AreEqual(1_000, contextB.CatalogItems.Single().Id);
+    }
+
     private static DbContextOptions<CatalogDbContext> CreateOptions()
     {
         var databaseName = Guid.NewGuid().ToString("N");
@@ -183,7 +260,7 @@ public sealed class CatalogInitializationServiceTests
 
     private sealed class InMemorySequenceValueSource : ICatalogSequenceValueSource
     {
-        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _nextValues = new();
+        private readonly ConcurrentDictionary<string, int> _nextValues = new();
 
         public int GetNext(DatabaseFacade database, string sequenceName)
         {
@@ -204,6 +281,86 @@ public sealed class CatalogInitializationServiceTests
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult(GetNext(database, sequenceName));
         }
+    }
+
+    private sealed class RecordingSequenceValueSource : ICatalogSequenceValueSource
+    {
+        private readonly ConcurrentDictionary<string, int> _nextValues = new();
+        private readonly ConcurrentDictionary<string, ConcurrentQueue<int>> _reservations = new();
+
+        public int GetReservationCount(string sequenceName) =>
+            _reservations.TryGetValue(sequenceName, out var queue) ? queue.Count : 0;
+
+        public int GetNext(DatabaseFacade database, string sequenceName)
+        {
+            var value = _nextValues.AddOrUpdate(
+                sequenceName,
+                0,
+                (_, current) =>
+                {
+                    checked
+                    {
+                        return current + 10;
+                    }
+                });
+
+            var reservations = _reservations.GetOrAdd(sequenceName, _ => new ConcurrentQueue<int>());
+            reservations.Enqueue(value);
+            return value;
+        }
+
+        public Task<int> GetNextAsync(
+            DatabaseFacade database,
+            string sequenceName,
+            System.Threading.CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(GetNext(database, sequenceName));
+        }
+    }
+
+    private sealed class OffsetSequenceValueSource : ICatalogSequenceValueSource
+    {
+        private readonly Dictionary<string, int> _nextValues = new();
+        private readonly int _firstAllocation;
+
+        public OffsetSequenceValueSource(int firstAllocation)
+        {
+            _firstAllocation = firstAllocation;
+        }
+
+        public int GetNext(DatabaseFacade database, string sequenceName)
+        {
+            if (!_nextValues.TryGetValue(sequenceName, out var current))
+            {
+                _nextValues[sequenceName] = _firstAllocation;
+                return _firstAllocation;
+            }
+
+            checked
+            {
+                current += 10;
+            }
+
+            _nextValues[sequenceName] = current;
+            return current;
+        }
+
+        public Task<int> GetNextAsync(
+            DatabaseFacade database,
+            string sequenceName,
+            System.Threading.CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(GetNext(database, sequenceName));
+        }
+    }
+
+    private static async Task SeedPrincipalsAsync(CatalogDbContext context)
+    {
+        context.CatalogBrands.Add(new CatalogBrand { Id = 1, Brand = ".NET" });
+        context.CatalogTypes.Add(new CatalogType { Id = 1, Type = "T-Shirt" });
+        await context.SaveChangesAsync().ConfigureAwait(false);
     }
 }
 #endif

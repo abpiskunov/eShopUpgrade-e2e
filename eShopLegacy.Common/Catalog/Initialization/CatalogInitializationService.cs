@@ -1,4 +1,5 @@
 #if NET10_0_OR_GREATER
+#nullable enable
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -39,7 +40,6 @@ public sealed class CatalogInitializationService
         _ = itemSequence ?? throw new ArgumentNullException(nameof(itemSequence));
         _initializationOptions = initializationOptions ?? throw new ArgumentNullException(nameof(initializationOptions));
         _sequenceValueSource = sequenceValueSource ?? SqlCatalogSequenceValueSource.Instance;
-        CatalogItemValueGenerator.SequenceValueSource = _sequenceValueSource;
     }
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
@@ -144,7 +144,9 @@ public sealed class CatalogInitializationService
 
     private CatalogDbContext CreateContext()
     {
-        return new CatalogDbContext(_dbContextOptions);
+        var context = new CatalogDbContext(_dbContextOptions);
+        CatalogSequenceValueSourceRegistry.Set(context, _sequenceValueSource);
+        return context;
     }
 
     private async Task SeedAsync(
@@ -209,8 +211,12 @@ public sealed class CatalogInitializationService
             return;
         }
 
+        var sequence = new CatalogItemHiLoSequence();
         foreach (var item in catalogItems)
         {
+            var id = sequence.GetNextValue(() =>
+                _sequenceValueSource.GetNext(context.Database, CatalogSequenceNames.CatalogItems));
+            item.Id = id;
             await context.CatalogItems.AddAsync(item, cancellationToken).ConfigureAwait(false);
         }
     }
