@@ -13,11 +13,15 @@ namespace eShopLegacy.Catalog.Initialization;
 
 public sealed class CatalogInitializationService
 {
+    private static readonly SemaphoreSlim NonRelationalInitializationLock = new(1, 1);
+
     private readonly DbContextOptions<CatalogDbContext> _dbContextOptions;
     private readonly CatalogSeedOptions _seedOptions;
     private readonly ICatalogSeedFileProvider _fileProvider;
     private readonly ICatalogPictureSink _pictureSink;
     private readonly CatalogInitializationOptions _initializationOptions;
+    private readonly ICatalogSequenceValueSource _sequenceValueSource;
+    private bool _nonRelationalInitialized;
 
     public CatalogInitializationService(
         DbContextOptions<CatalogDbContext> dbContextOptions,
@@ -25,7 +29,8 @@ public sealed class CatalogInitializationService
         ICatalogSeedFileProvider fileProvider,
         ICatalogPictureSink pictureSink,
         CatalogItemHiLoSequence itemSequence,
-        CatalogInitializationOptions initializationOptions)
+        CatalogInitializationOptions initializationOptions,
+        ICatalogSequenceValueSource? sequenceValueSource = null)
     {
         _dbContextOptions = dbContextOptions ?? throw new ArgumentNullException(nameof(dbContextOptions));
         _seedOptions = seedOptions ?? throw new ArgumentNullException(nameof(seedOptions));
@@ -33,6 +38,8 @@ public sealed class CatalogInitializationService
         _pictureSink = pictureSink ?? throw new ArgumentNullException(nameof(pictureSink));
         _ = itemSequence ?? throw new ArgumentNullException(nameof(itemSequence));
         _initializationOptions = initializationOptions ?? throw new ArgumentNullException(nameof(initializationOptions));
+        _sequenceValueSource = sequenceValueSource ?? SqlCatalogSequenceValueSource.Instance;
+        CatalogItemValueGenerator.SequenceValueSource = _sequenceValueSource;
     }
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
@@ -43,6 +50,50 @@ public sealed class CatalogInitializationService
         }
 
         await using var preflightContext = CreateContext();
+        var dataSource = new CatalogSeedDataSource(_seedOptions, _fileProvider);
+
+        if (!preflightContext.Database.IsRelational())
+        {
+            await NonRelationalInitializationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (_nonRelationalInitialized)
+                {
+                    return;
+                }
+
+                var hasItems = await preflightContext.CatalogItems.AnyAsync(cancellationToken).ConfigureAwait(false);
+                var hasBrands = await preflightContext.CatalogBrands.AnyAsync(cancellationToken).ConfigureAwait(false);
+                var hasTypes = await preflightContext.CatalogTypes.AnyAsync(cancellationToken).ConfigureAwait(false);
+                if (hasItems && hasBrands && hasTypes)
+                {
+                    _nonRelationalInitialized = true;
+                    return;
+                }
+                if (hasItems || hasBrands || hasTypes)
+                {
+                    throw new InvalidOperationException("Partial catalog data exists. Reconcile it through the deployment owner; initialization never deletes or merges existing rows.");
+                }
+
+                try
+                {
+                    await SeedAsync(preflightContext, dataSource, cancellationToken).ConfigureAwait(false);
+                    dataSource.ReplacePicturesFromArchive(_pictureSink);
+                    _nonRelationalInitialized = true;
+                    return;
+                }
+                catch
+                {
+                    await CleanupNonRelationalAsync(preflightContext, cancellationToken).ConfigureAwait(false);
+                    throw;
+                }
+            }
+            finally
+            {
+                NonRelationalInitializationLock.Release();
+            }
+        }
+
         var connectionString = preflightContext.Database.GetConnectionString()
             ?? preflightContext.Database.GetDbConnection().ConnectionString;
         if (string.IsNullOrWhiteSpace(connectionString))
@@ -57,7 +108,6 @@ public sealed class CatalogInitializationService
 
         preflightContext.Database.SetCommandTimeout(_initializationOptions.CommandTimeout);
 
-        var dataSource = new CatalogSeedDataSource(_seedOptions, _fileProvider);
         var executionStrategy = preflightContext.Database.CreateExecutionStrategy();
 
         await executionStrategy.ExecuteAsync(async () =>
@@ -102,19 +152,21 @@ public sealed class CatalogInitializationService
         CatalogSeedDataSource dataSource,
         CancellationToken cancellationToken)
     {
+        var catalogTypes = dataSource.GetCatalogTypes();
         await InsertSequentialEntitiesAsync(
             context,
             context.CatalogTypes,
-            dataSource.GetCatalogTypes(),
+            catalogTypes,
             CatalogSequenceNames.CatalogTypes,
             "CatalogType",
             (entity, id) => entity.Id = id,
             cancellationToken).ConfigureAwait(false);
 
+        var catalogBrands = dataSource.GetCatalogBrands();
         await InsertSequentialEntitiesAsync(
             context,
             context.CatalogBrands,
-            dataSource.GetCatalogBrands(),
+            catalogBrands,
             CatalogSequenceNames.CatalogBrands,
             "CatalogBrand",
             (entity, id) => entity.Id = id,
@@ -157,17 +209,13 @@ public sealed class CatalogInitializationService
             return;
         }
 
-        var sequence = new CatalogItemHiLoSequence();
         foreach (var item in catalogItems)
         {
-            item.Id = sequence.GetNextValue(
-                () => CatalogSequenceExecutor.FetchNextValue(context.Database, CatalogSequenceNames.CatalogItems));
-
             await context.CatalogItems.AddAsync(item, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    private static async Task InsertSequentialEntitiesAsync<TEntity>(
+    private async Task InsertSequentialEntitiesAsync<TEntity>(
         CatalogDbContext context,
         DbSet<TEntity> set,
         IReadOnlyList<TEntity> entities,
@@ -186,17 +234,34 @@ public sealed class CatalogInitializationService
         foreach (var entity in entities)
         {
             var id = sequence.GetNextValue(() =>
-                CatalogSequenceExecutor.FetchNextValue(context.Database, sequenceName));
+                _sequenceValueSource.GetNext(context.Database, sequenceName));
             assignId(entity, id);
             await set.AddAsync(entity, cancellationToken).ConfigureAwait(false);
         }
-        var enableIdentity = tableName == "CatalogType"
-            ? "SET IDENTITY_INSERT [dbo].[CatalogType] ON" : "SET IDENTITY_INSERT [dbo].[CatalogBrand] ON";
-        var disableIdentity = tableName == "CatalogType"
-            ? "SET IDENTITY_INSERT [dbo].[CatalogType] OFF" : "SET IDENTITY_INSERT [dbo].[CatalogBrand] OFF";
-        await context.Database.ExecuteSqlRawAsync(enableIdentity, cancellationToken).ConfigureAwait(false);
+        if (context.Database.IsRelational())
+        {
+            var enableIdentity = tableName == "CatalogType"
+                ? "SET IDENTITY_INSERT [dbo].[CatalogType] ON" : "SET IDENTITY_INSERT [dbo].[CatalogBrand] ON";
+            var disableIdentity = tableName == "CatalogType"
+                ? "SET IDENTITY_INSERT [dbo].[CatalogType] OFF" : "SET IDENTITY_INSERT [dbo].[CatalogBrand] OFF";
+            await context.Database.ExecuteSqlRawAsync(enableIdentity, cancellationToken).ConfigureAwait(false);
+            await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            await context.Database.ExecuteSqlRawAsync(disableIdentity, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task CleanupNonRelationalAsync(
+        CatalogDbContext context,
+        CancellationToken cancellationToken)
+    {
+        context.CatalogItems.RemoveRange(context.CatalogItems);
+        context.CatalogBrands.RemoveRange(context.CatalogBrands);
+        context.CatalogTypes.RemoveRange(context.CatalogTypes);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        await context.Database.ExecuteSqlRawAsync(disableIdentity, cancellationToken).ConfigureAwait(false);
     }
 }
 #endif

@@ -80,7 +80,7 @@ public static class CatalogModelConfiguration
     {
         entity.ToTable("CatalogType");
         entity.HasKey(ci => ci.Id);
-        entity.Property(ci => ci.Id).UseIdentityColumn();
+        entity.Property(ci => ci.Id).ValueGeneratedNever();
         entity.Property(cb => cb.Type)
             .IsRequired()
             .HasMaxLength(100);
@@ -90,7 +90,7 @@ public static class CatalogModelConfiguration
     {
         entity.ToTable("CatalogBrand");
         entity.HasKey(ci => ci.Id);
-        entity.Property(ci => ci.Id).UseIdentityColumn();
+        entity.Property(ci => ci.Id).ValueGeneratedNever();
         entity.Property(cb => cb.Brand)
             .IsRequired()
             .HasMaxLength(100);
