@@ -82,12 +82,7 @@ namespace eShopLegacyMVC
 
         private void ConfigDataBase()
         {
-            var mockData = bool.Parse(ConfigurationManager.AppSettings["UseMockData"]);
-
-            if (!mockData)
-            {
-                Database.SetInitializer<CatalogDBContext>(container.Resolve<CatalogDBInitializer>());
-            }
+            Database.SetInitializer<CatalogDBContext>(null);
         }
 
     }
