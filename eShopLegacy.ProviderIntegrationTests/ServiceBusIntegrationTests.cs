@@ -32,10 +32,14 @@ public sealed class ServiceBusIntegrationTests
 
         await DrainQueueAsync(receiver);
 
+#if NET472
+        using var publisher = new ServiceBusCatalogItemQueuePublisher(options);
+#else
         await using var publisher = new ServiceBusCatalogItemQueuePublisher(options);
+#endif
         var item = new CatalogItem
         {
-            Id = Random.Shared.Next(1, int.MaxValue),
+            Id = new Random().Next(1, int.MaxValue),
             Name = $"integration-item-{Guid.NewGuid():N}",
             Description = "integration test"
         };

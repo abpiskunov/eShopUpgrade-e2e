@@ -13,7 +13,7 @@ This task introduces host-neutral adapters that both the legacy ASP.NET MVC host
 - The adapter serializes the persisted `CatalogItem` as JSON (`application/json`) and sets the queue subject/label to `CatalogItemQueueOptions.Subject`. A `catalogItemId` application property is also emitted for quick filters.
 - Validation happens up front: missing connection strings, queue names or catalog items throw before hitting Azure.
 - Cancellation tokens propagate directly to `ServiceBusSender.SendMessageAsync`. The adapter owns the injected `ServiceBusSenderAdapter` lifetime; register it as a singleton so both hosts reuse the underlying AMQP link instead of creating one per request.
-- Azure’s Service Bus SDK already applies the default exponential retry policy (3 attempts, 0.8–1.2 second backoff). The adapter **does not** add custom retry, exactly-once guarantees, or dead-letter handling; consumers own that policy and must dispose the publisher when they shut the host down.
+- Azure’s Service Bus SDK already applies the default exponential retry policy defined by `ServiceBusRetryOptions` (Mode=Exponential, Delay=0.8 seconds, MaxDelay=60 seconds, MaxRetries=3 for four total attempts, TryTimeout=60 seconds). The adapter **does not** add custom retry, exactly-once guarantees, or dead-letter handling; consumers own that policy and must dispose the publisher when they shut the host down.
 
 **Provisioning/checks**
 
@@ -45,10 +45,10 @@ This task introduces host-neutral adapters that both the legacy ASP.NET MVC host
 
 **Provisioning/checks**
 
-1. Create two containers with `Private` access (`az storage container create --name eshop-documents --account-name <acct>` etc.). `AzureBlobContainer` currently builds a `BlobContainerClient(connectionString, containerName)`, so provide a storage-account connection string (Key Vault secret, App Config, etc.). Prefer rotating shared access keys to grant only the doc/picture permissions required by each host.
+1. Create two containers with `Private` access (`az storage container create --name eshop-documents --account-name <acct>` etc.). `AzureBlobContainer` currently builds a `BlobContainerClient(connectionString, containerName)`, so provide a storage-account connection string (Key Vault secret, App Config, etc.). Shared access keys apply to the entire storage account; to scope access per container, issue service SAS tokens restricted to that container or assign RBAC roles for each adapter.
 2. Existing UNC content can be migrated with `AzCopy`:
    ```bash
-   azcopy copy '\\server\eshop\docs\*' 'https://<acct>.blob.core.windows.net/eshop-documents?<sas>' --recursive
+   azcopy copy '\\server\eshop\docs\*' 'https://<acct>.blob.core.windows.net/eshop-documents?<sas>' --recursive --flatten
    ```
    Run a second pass for pictures so the catalog thumbnails arrive alongside the documents. The initializer has **not** been changed to pull CSV/zip seeds from blob storage yet; uploading them now simply stages the files for future host wiring. Until that change ships, hosts must continue to place the seed files on disk when `UseCustomizationData` is enabled.
 3. Store connection strings in Key Vault or user secrets; map them to the new options classes in both hosts. Do not commit secrets.
@@ -76,7 +76,7 @@ This task introduces host-neutral adapters that both the legacy ASP.NET MVC host
 - **Secret flow:** use environment-specific stores (User Secrets for local Core, encrypted Web.config or Azure App Configuration for legacy). Each adapter expects full connection strings: Service Bus shared access keys, storage account connection strings, and SQL connection strings. Inject them through `CatalogItemQueueOptions`, `DocumentBlobStorageOptions`, `PictureBlobStorageOptions`, and `SqlServerCacheOptions`. SAS URLs alone do not work because the adapters construct SDK clients from connection strings. Never commit secrets or transformation files containing values.
 - **UseMockData / UseCustomizationData:** these flags still drive whether the catalog pulls seeded CSV/zip data from disk. Uploading the CSV/zip payloads into blob storage today simply preserves them for future host wiring; the current importer still reads from its configured filesystem path. UseMockData bypasses the catalog store but should keep provider configuration wired up so operators can flip the flags without redeploying.
 - **Least privilege:** create separate service principals or SAS keys for queue send, documents container RW, pictures container RW, and SQL cache CRUD. Grant SQL logins rights only to the cache table. Rotation plans should cover each of these secrets independently.
-- **Adapter lifetime and cleanup:** the Service Bus publisher and Blob clients are disposable; register them as singletons so hosts can dispose them once during shutdown. Document/picture cleanup happens via blob lifecycle policies; queues rely on namespace TTL. Temporary containers, queues, and cache rows provisioned for integration tests must be cleaned up immediately after each test run.
+- **Adapter lifetime and cleanup:** the Service Bus publisher (`ServiceBusClient`/`ServiceBusSender`) implements `IAsyncDisposable` and should be registered as a singleton so hosts can dispose it once during shutdown. `AzureBlobDocumentStorage` and `AzureBlobPictureStorage` do not expose a disposal contract; callers instead dispose the `StoredFileDownload` stream returned by `DownloadAsync`. Document/picture cleanup happens via blob lifecycle policies; queues rely on namespace TTL. Temporary containers, queues, and cache rows provisioned for integration tests must be cleaned up immediately after each test run.
 - **Session boundary:** the new SQL cache adapters do **not** provide interoperability with legacy ASP.NET session cookies or values. Future host work must continue to initialize `DemoItem`, `MachineName`, `SessionStartTime`, and related values explicitly per host/environment.
 
 ## Required verification
@@ -103,4 +103,4 @@ Required environment variables:
 | Blob storage | `ESHOP_BLOB_CONNECTION_STRING`, `ESHOP_BLOB_DOCUMENT_CONTAINER`, `ESHOP_BLOB_PICTURE_CONTAINER` |
 | SQL cache | `ESHOP_SQLCACHE_CONNECTION_STRING`, `ESHOP_SQLCACHE_SCHEMA`, `ESHOP_SQLCACHE_TABLE` |
 
-Tests call `Assert.Inconclusive` when any variable is missing so the run clearly reports the missing credential instead of a false success. Queue/container resources should be disposable; the tests delete blobs they create and rely on Service Bus receive-and-delete to keep queues clean. SQL cache tests remove the keys they insert after verifying sliding and absolute expirations.
+Tests fail fast with a clear `"Set the <VAR>"` message when any variable is missing so the run blocks instead of producing a false success. Queue/container resources should be disposable; the tests delete blobs they create and rely on Service Bus receive-and-delete to keep queues clean. SQL cache tests remove the keys they insert after verifying sliding and absolute expirations.

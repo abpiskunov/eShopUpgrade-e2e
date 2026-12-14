@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -73,6 +74,40 @@ public sealed class AzureBlobIntegrationTests
         finally
         {
             await DeleteBlobAsync(settings.ConnectionString, settings.PictureContainer, FileNameNormalizer.Normalize(name));
+        }
+    }
+
+    [TestMethod]
+    public async Task DocumentStorage_ListsNormalizedBasenames()
+    {
+        var settings = IntegrationTestEnvironment.RequireBlob();
+        var options = new DocumentBlobStorageOptions
+        {
+            ConnectionString = settings.ConnectionString,
+            ContainerName = settings.DocumentContainer
+        };
+
+        var storage = new AzureBlobDocumentStorage(options);
+        var firstOriginal = $@"c:\dropbox\{Guid.NewGuid():N}.txt";
+        var secondOriginal = $"nested/{Guid.NewGuid():N}.txt";
+        var normalizedFirst = FileNameNormalizer.Normalize(firstOriginal);
+        var normalizedSecond = FileNameNormalizer.Normalize(secondOriginal);
+
+        try
+        {
+            await storage.UploadAsync(new[]
+            {
+                new NamedStreamUpload(firstOriginal, "text/plain", CreateStream("first")),
+                new NamedStreamUpload(secondOriginal, "text/plain", CreateStream("second"))
+            }, CancellationToken.None);
+
+            var names = await storage.ListAsync(CancellationToken.None);
+            CollectionAssert.IsSubsetOf(new[] { normalizedFirst, normalizedSecond }, names.ToArray());
+        }
+        finally
+        {
+            await DeleteBlobAsync(settings.ConnectionString, settings.DocumentContainer, normalizedFirst);
+            await DeleteBlobAsync(settings.ConnectionString, settings.DocumentContainer, normalizedSecond);
         }
     }
 

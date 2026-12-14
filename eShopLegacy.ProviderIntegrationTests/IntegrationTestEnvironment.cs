@@ -33,15 +33,54 @@ internal static class IntegrationTestEnvironment
         var value = Environment.GetEnvironmentVariable(name);
         if (string.IsNullOrWhiteSpace(value))
         {
-            Assert.Inconclusive($"Set the {name} environment variable to run integration checks.");
+            throw new AssertFailedException($"Set the {name} environment variable to run integration checks.");
         }
 
         return value;
     }
 
-    internal readonly record struct ServiceBusSettings(string ConnectionString, string QueueName);
+    internal readonly struct ServiceBusSettings
+    {
+        public ServiceBusSettings(string connectionString, string queueName)
+        {
+            ConnectionString = connectionString;
+            QueueName = queueName;
+        }
 
-    internal readonly record struct BlobSettings(string ConnectionString, string DocumentContainer, string PictureContainer);
+        public string ConnectionString { get; }
 
-    internal readonly record struct SqlCacheSettings(string ConnectionString, string Schema, string Table);
+        public string QueueName { get; }
+    }
+
+    internal readonly struct BlobSettings
+    {
+        public BlobSettings(string connectionString, string documentContainer, string pictureContainer)
+        {
+            ConnectionString = connectionString;
+            DocumentContainer = documentContainer;
+            PictureContainer = pictureContainer;
+        }
+
+        public string ConnectionString { get; }
+
+        public string DocumentContainer { get; }
+
+        public string PictureContainer { get; }
+    }
+
+    internal readonly struct SqlCacheSettings
+    {
+        public SqlCacheSettings(string connectionString, string schema, string table)
+        {
+            ConnectionString = connectionString;
+            Schema = schema;
+            Table = table;
+        }
+
+        public string ConnectionString { get; }
+
+        public string Schema { get; }
+
+        public string Table { get; }
+    }
 }

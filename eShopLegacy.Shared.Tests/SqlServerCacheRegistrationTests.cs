@@ -96,6 +96,51 @@ namespace eShopLegacy.Shared.Tests
             Assert.IsNull(expiredRead);
         }
 
+        [TestMethod]
+        public async Task CreateEntryOptions_EnforcesSlidingExpirationWithoutRefresh()
+        {
+            var options = new LegacySqlServerCacheOptions
+            {
+                ConnectionString = "Server=(local); Database=cache;",
+                DefaultSlidingExpiration = TimeSpan.FromMilliseconds(200),
+                DefaultAbsoluteExpiration = TimeSpan.FromSeconds(2)
+            };
+
+            var entryOptions = SqlServerCacheRegistration.CreateEntryOptions(options);
+            var cache = CreateMemoryCache();
+            var key = $"sliding:{Guid.NewGuid():N}";
+
+            await cache.SetStringAsync(key, "value", entryOptions);
+            await Task.Delay(350);
+            var expired = await cache.GetStringAsync(key);
+            Assert.IsNull(expired, "Sliding expiration should remove entries that are not refreshed.");
+        }
+
+        [TestMethod]
+        public async Task CreateEntryOptions_AbsoluteExpirationCapsRefreshedEntries()
+        {
+            var options = new LegacySqlServerCacheOptions
+            {
+                ConnectionString = "Server=(local); Database=cache;",
+                DefaultSlidingExpiration = TimeSpan.FromMilliseconds(600),
+                DefaultAbsoluteExpiration = TimeSpan.FromMilliseconds(800)
+            };
+
+            var entryOptions = SqlServerCacheRegistration.CreateEntryOptions(options);
+            var cache = CreateMemoryCache();
+            var key = $"absolute:{Guid.NewGuid():N}";
+
+            await cache.SetStringAsync(key, "value", entryOptions);
+            await Task.Delay(300);
+            await cache.RefreshAsync(key);
+            var refreshed = await cache.GetStringAsync(key);
+            Assert.AreEqual("value", refreshed, "Refresh inside the sliding window should keep the entry alive before absolute expiry.");
+
+            await Task.Delay(600);
+            var expired = await cache.GetStringAsync(key);
+            Assert.IsNull(expired, "Absolute expiration should evict regardless of refresh calls.");
+        }
+
         private static IDistributedCache CreateMemoryCache()
         {
             var options = Options.Create(new MemoryDistributedCacheOptions());
