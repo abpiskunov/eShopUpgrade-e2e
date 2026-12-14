@@ -1,6 +1,7 @@
-﻿using eShopLegacy.Utilities;
+﻿using System;
+using eShopLegacy.Utilities;
+using eShopLegacyMVC.Models;
 using eShopLegacyMVC.Services;
-using System;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -10,36 +11,36 @@ namespace eShopLegacyMVC.Controllers.WebApi
 {
     public class FilesController : ApiController
     {
-        private ICatalogService _service;
+        private readonly ICatalogService _service;
+        private readonly BrandExportContentBuilder _brandExportContentBuilder;
 
         public FilesController(ICatalogService service)
+            : this(service, new BrandExportContentBuilder(new Serializing()))
         {
-            _service = service;
         }
 
-        // GET api/<controller>
+        internal FilesController(ICatalogService service, BrandExportContentBuilder brandExportContentBuilder)
+        {
+            _service = service ?? throw new ArgumentNullException(nameof(service));
+            _brandExportContentBuilder = brandExportContentBuilder ?? throw new ArgumentNullException(nameof(brandExportContentBuilder));
+        }
+
         public HttpResponseMessage Get()
         {
             var brands = _service.GetCatalogBrands()
-                .Select(b => new BrandDTO
+                .Select(b => new BrandExportModel
                 {
                     Id = b.Id,
                     Brand = b.Brand
-                }).ToList();
-            var serializer = new Serializing();
+                })
+                .ToList();
+
             var response = new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new StreamContent(serializer.SerializeBinary(brands))
+                Content = _brandExportContentBuilder.CreateContent(brands)
             };
 
             return response;
-        }
-
-        [Serializable]
-        public class BrandDTO
-        {
-            public int Id { get; set; }
-            public string Brand { get; set; }
         }
     }
 }

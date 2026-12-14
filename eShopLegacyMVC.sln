@@ -11,6 +11,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "eShopLegacy.Common", "eShop
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "eShopLegacyMVC.Test", "eShopLegacyMVC.Test\eShopLegacyMVC.Test.csproj", "{5C947148-ADD6-4F4F-B83C-1C9B14B706E6}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "eShopLegacy.Shared.Tests", "eShopLegacy.Shared.Tests\eShopLegacy.Shared.Tests.csproj", "{63E9A998-DF40-40BD-80F7-86E888C38CFA}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -33,6 +35,10 @@ Global
 		{5C947148-ADD6-4F4F-B83C-1C9B14B706E6}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{5C947148-ADD6-4F4F-B83C-1C9B14B706E6}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{5C947148-ADD6-4F4F-B83C-1C9B14B706E6}.Release|Any CPU.Build.0 = Release|Any CPU
+		{63E9A998-DF40-40BD-80F7-86E888C38CFA}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{63E9A998-DF40-40BD-80F7-86E888C38CFA}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{63E9A998-DF40-40BD-80F7-86E888C38CFA}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{63E9A998-DF40-40BD-80F7-86E888C38CFA}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
