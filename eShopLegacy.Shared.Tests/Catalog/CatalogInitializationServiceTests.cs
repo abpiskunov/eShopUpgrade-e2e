@@ -227,16 +227,81 @@ public sealed class CatalogInitializationServiceTests
         Assert.AreEqual(1_000, contextB.CatalogItems.Single().Id);
     }
 
-    private static DbContextOptions<CatalogDbContext> CreateOptions()
+    [TestMethod]
+    public async Task Shared_service_provider_contexts_receive_distinct_hi_lo_blocks()
     {
-        var databaseName = Guid.NewGuid().ToString("N");
-        var root = new InMemoryDatabaseRoot();
-        var services = new ServiceCollection()
+        var sharedProvider = new ServiceCollection()
             .AddEntityFrameworkInMemoryDatabase()
             .BuildServiceProvider();
+        var sharedRoot = new InMemoryDatabaseRoot();
+
+        var optionsA = CreateOptions(sharedProvider, sharedRoot, "A");
+        var optionsB = CreateOptions(sharedProvider, sharedRoot, "B");
+        var optionsC = CreateOptions(sharedProvider, sharedRoot, "C");
+
+        await using var contextA = new CatalogDbContext(optionsA);
+        CatalogSequenceValueSourceRegistry.Set(contextA, new OffsetSequenceValueSource(0));
+        await SeedPrincipalsAsync(contextA).ConfigureAwait(false);
+        contextA.CatalogItems.Add(new CatalogItem
+        {
+            CatalogBrandId = 1,
+            CatalogTypeId = 1,
+            AvailableStock = 1,
+            Description = "A",
+            Name = "A",
+            PictureFileName = "a.png",
+            Price = 5
+        });
+        await contextA.SaveChangesAsync().ConfigureAwait(false);
+        Assert.AreEqual(0, contextA.CatalogItems.Single().Id);
+
+        await using var contextB = new CatalogDbContext(optionsB);
+        CatalogSequenceValueSourceRegistry.Set(contextB, new OffsetSequenceValueSource(1_000));
+        await SeedPrincipalsAsync(contextB).ConfigureAwait(false);
+        contextB.CatalogItems.Add(new CatalogItem
+        {
+            CatalogBrandId = 1,
+            CatalogTypeId = 1,
+            AvailableStock = 1,
+            Description = "B",
+            Name = "B",
+            PictureFileName = "b.png",
+            Price = 6
+        });
+        await contextB.SaveChangesAsync().ConfigureAwait(false);
+        Assert.AreEqual(1_000, contextB.CatalogItems.Single().Id);
+
+        await using var contextC = new CatalogDbContext(optionsC);
+        CatalogSequenceValueSourceRegistry.Set(contextC, new OffsetSequenceValueSource(2_000));
+        await SeedPrincipalsAsync(contextC).ConfigureAwait(false);
+        contextC.CatalogItems.Add(new CatalogItem
+        {
+            CatalogBrandId = 1,
+            CatalogTypeId = 1,
+            AvailableStock = 1,
+            Description = "C",
+            Name = "C",
+            PictureFileName = "c.png",
+            Price = 7
+        });
+        await contextC.SaveChangesAsync().ConfigureAwait(false);
+        Assert.AreEqual(2_000, contextC.CatalogItems.Single().Id);
+    }
+
+    private static DbContextOptions<CatalogDbContext> CreateOptions(
+        IServiceProvider? serviceProvider = null,
+        InMemoryDatabaseRoot? root = null,
+        string? databaseName = null)
+    {
+        serviceProvider ??= new ServiceCollection()
+            .AddEntityFrameworkInMemoryDatabase()
+            .BuildServiceProvider();
+        root ??= new InMemoryDatabaseRoot();
+        databaseName ??= Guid.NewGuid().ToString("N");
+
         return new DbContextOptionsBuilder<CatalogDbContext>()
             .UseInMemoryDatabase(databaseName, root)
-            .UseInternalServiceProvider(services)
+            .UseInternalServiceProvider(serviceProvider)
             .Options;
     }
 

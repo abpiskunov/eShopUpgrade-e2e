@@ -37,9 +37,9 @@
 - **Initialization smoke tests (shared library suites):**
   ```powershell
   dotnet test eShopLegacy.Shared.Tests/eShopLegacy.Shared.Tests.csproj -f net10.0 --filter Catalog
-  dotnet test eShopLegacy.Shared.Tests/eShopLegacy.Shared.Tests.csproj -f net472 --filter CatalogIntegration
+  # Placeholder: net472 CatalogIntegration cases remain skipped until real SQL/Blob services are wired.
   ```
-  The current net10.0 target runs against EF Core’s in-memory provider to exercise sequence allocation, concurrency/idempotency, CSV validation, and Blob failure recovery without SQL dependencies. Full SQL Server + Blob end-to-end runs stay with the EF6 (`net472`) pipeline today; Wave 2 owns the cut-over to real SQL automation for the new host.
+  The current net10.0 target runs against EF Core’s in-memory provider to exercise sequence allocation, concurrency/idempotency, CSV validation, and Blob failure recovery without SQL dependencies. EF6 (`net472`) integration tests that require real SQL Server/Blob infrastructure are deferred; Wave 2 owns re-enabling those suites when the shared services are available.
 - **Blob verification.** After a customization initialization run, use `Get-AzStorageBlob` (or the storage provider’s CLI) to confirm that only the files present in the ZIP changed and that unrelated objects remain untouched.
 
 ## Secrets, prerequisites and handoff
@@ -47,6 +47,6 @@
 - **SQL Server.** Requires a reachable SQL Server 2022+ instance or container with `sa` access for deployments/tests. Set `CatalogInitializationOptions.CommandTimeout` high enough for cold-start environments.
 - **Blob storage.** Provide an `IPictureStorage` implementation wired to Azure Blob Storage (configured via appsettings secrets). The initializer writes only to the configured container and never deletes existing data; operations must clean up stray uploads manually if a failure occurs mid-run.
 - **Cache tables.** The distributed cache schema/table remains under the legacy host’s ownership. Catalog schema deployments do not touch cache tables; coordinate separately if that responsibility ever moves.
-- **Wave 2 handoff.** Shared APIs—`CatalogInitializationService`, `CatalogSeedOptions`, `ICatalogPictureSink`, `CatalogSequenceInstaller`—now live in `eShopLegacy.Common`. Today’s validation covers net10 in-memory sequencing plus EF6 SQL integration; Wave 2 inherits the remaining real-SQL/Blob verification and the eventual removal of the EF6 host.
+- **Wave 2 handoff.** Shared APIs—`CatalogInitializationService`, `CatalogSeedOptions`, `ICatalogPictureSink`, `CatalogSequenceInstaller`—now live in `eShopLegacy.Common`. Today’s validation covers the net10 in-memory sequencing surface only; Wave 2 inherits the real SQL Server/Blob verification (including the deferred EF6 integration runs) and the eventual removal of the EF6 host.
 
 These notes tie the deployment batch, initialization pipeline, and Blob requirements to concrete commands so operations can execute additive, non-destructive deployments while EF6 and EF Core share the database.
