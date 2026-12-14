@@ -16,4 +16,13 @@
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\Setup\CatalogBrands.csv" />
+    <EmbeddedResource Include="Resources\Setup\CatalogTypes.csv" />
+    <EmbeddedResource Include="Resources\Setup\CatalogItems.csv" />
+    <EmbeddedResource Include="Resources\Setup\CatalogItems.zip" />
+    <EmbeddedResource Include="Resources\Sql\dbo.catalog_hilo.Sequence.sql" />
+    <EmbeddedResource Include="Resources\Sql\dbo.catalog_brand_hilo.Sequence.sql" />
+    <EmbeddedResource Include="Resources\Sql\dbo.catalog_type_hilo.Sequence.sql" />
+  </ItemGroup>
 </Project>

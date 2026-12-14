@@ -1,19 +1,19 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using eShopLegacy.Catalog.Seeding;
 using eShopLegacyMVC.Models;
-using eShopLegacyMVC.Models.Infrastructure;
 using eShopLegacyMVC.ViewModel;
 
 namespace eShopLegacyMVC.Services
 {
     public class CatalogServiceMock : ICatalogService
     {
-        private List<CatalogItem> catalogItems;
+        private readonly List<CatalogItem> catalogItems;
 
         public CatalogServiceMock()
         {
-            catalogItems = new List<CatalogItem>(PreconfiguredData.GetPreconfiguredCatalogItems());
+            catalogItems = CatalogSeedDefaults.GetPreconfiguredCatalogItems().ToList();
         }
 
         public PaginatedItemsViewModel<CatalogItem> GetCatalogItemsPaginated(int pageSize = 10, int pageIndex = 0)
@@ -37,12 +37,12 @@ namespace eShopLegacyMVC.Services
 
         public IEnumerable<CatalogType> GetCatalogTypes()
         {
-            return PreconfiguredData.GetPreconfiguredCatalogTypes();
+            return CatalogSeedDefaults.GetPreconfiguredCatalogTypes();
         }
 
         public IEnumerable<CatalogBrand> GetCatalogBrands()
         {
-            return PreconfiguredData.GetPreconfiguredCatalogBrands();
+            return CatalogSeedDefaults.GetPreconfiguredCatalogBrands();
         }
 
         public void CreateCatalogItem(CatalogItem catalogItem)
@@ -72,8 +72,8 @@ namespace eShopLegacyMVC.Services
 
         private List<CatalogItem> ComposeCatalogItems(List<CatalogItem> items)
         {
-            var catalogTypes = PreconfiguredData.GetPreconfiguredCatalogTypes();
-            var catalogBrands = PreconfiguredData.GetPreconfiguredCatalogBrands();
+            var catalogTypes = CatalogSeedDefaults.GetPreconfiguredCatalogTypes();
+            var catalogBrands = CatalogSeedDefaults.GetPreconfiguredCatalogBrands();
             items.ForEach(i => i.CatalogBrand = catalogBrands.First(b => b.Id == i.CatalogBrandId));
             items.ForEach(i => i.CatalogType = catalogTypes.First(b => b.Id == i.CatalogTypeId));
 
