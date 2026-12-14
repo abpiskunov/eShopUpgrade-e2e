@@ -48,7 +48,8 @@ public static class CatalogModelConfiguration
         entity.Property(ci => ci.Price)
             .IsRequired();
         entity.Property(ci => ci.PictureFileName)
-            .IsRequired();
+            .IsRequired()
+            .HasMaxLength(50);
         entity.Ignore(ci => ci.PictureUri);
         entity.HasRequired(ci => ci.CatalogBrand)
             .WithMany()

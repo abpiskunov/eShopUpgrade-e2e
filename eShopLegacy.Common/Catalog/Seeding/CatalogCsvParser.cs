@@ -270,11 +270,13 @@ internal static class CatalogCsvParser
             return string.Empty;
         }
 
+        var withoutQuotes = trimmed;
         if (trimmed.Length >= 2 && trimmed[0] == '"' && trimmed[trimmed.Length - 1] == '"')
         {
-            trimmed = trimmed.Substring(1, trimmed.Length - 2);
+            withoutQuotes = trimmed.Substring(1, trimmed.Length - 2);
         }
 
-        return trimmed.Replace("\"\"", "\"");
+        var unescaped = withoutQuotes.Replace("\"\"", "\"");
+        return unescaped.Trim();
     }
 }

@@ -78,6 +78,23 @@ public class CatalogCsvParserTests
         CatalogCsvParser.ReadCatalogItems(stream, types, brands);
     }
 
+    [TestMethod]
+    public void ReadCatalogItems_TrimsWhitespaceInsideQuotedValues()
+    {
+        const string csv = "catalogtypename,catalogbrandname,description,name,price,picturefilename\r\n" +
+                           "\"  T-Shirt  \",\"  .NET  \",Desc,Name,19.50,pic.png";
+
+        using var stream = CreateStream(csv);
+        var types = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { { "T-Shirt", 1 } };
+        var brands = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { { ".NET", 2 } };
+
+        var items = CatalogCsvParser.ReadCatalogItems(stream, types, brands);
+
+        Assert.AreEqual(1, items.Count);
+        Assert.AreEqual(1, items[0].CatalogTypeId);
+        Assert.AreEqual(2, items[0].CatalogBrandId);
+    }
+
     private static Stream CreateStream(string content) =>
         new MemoryStream(Encoding.UTF8.GetBytes(content));
 }

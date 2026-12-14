@@ -46,9 +46,7 @@ namespace eShopLegacyMVC.Modules
                 .AsSelf()
                 .SingleInstance();
 
-            builder.Register(ctx => (ICatalogSeedFileProvider)new CompositeCatalogSeedFileProvider(
-                    ctx.Resolve<FileSystemCatalogSeedFileProvider>(),
-                    EmbeddedCatalogSeedFileProvider.Instance))
+            builder.Register(ctx => (ICatalogSeedFileProvider)ctx.Resolve<FileSystemCatalogSeedFileProvider>())
                 .SingleInstance();
 
             builder.Register(ctx => (ICatalogPictureSink)new FileSystemCatalogPictureSink(

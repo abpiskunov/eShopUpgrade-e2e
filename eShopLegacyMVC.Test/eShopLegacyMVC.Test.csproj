@@ -115,6 +115,7 @@
     <Compile Include="DbSetExtensions.cs" />
     <Compile Include="Services\FileServiceTest.cs" />
     <Compile Include="Models\CatalogItemTest.cs" />
+    <Compile Include="Models\CatalogModelConfigurationMetadataTests.cs" />
     <Compile Include="Models\CatalogDBContextTest.cs" />
     <Compile Include="Models\Infrastructure\FileSystemCatalogPictureSinkTests.cs" />
   </ItemGroup>

@@ -1,4 +1,7 @@
+using System;
 using System.IO;
+using System.Reflection;
+using System.Text.RegularExpressions;
 using eShopLegacy.Catalog.Seeding;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -19,11 +22,31 @@ public class CatalogResourceTests
     }
 
     [TestMethod]
-    public void CatalogSequenceScripts_AreAccessible()
+    public void CatalogSequenceScripts_MatchLegacyMetadata()
     {
-        AssertSqlContainsKeyStatements(CatalogSequenceScripts.CatalogItem);
-        AssertSqlContainsKeyStatements(CatalogSequenceScripts.CatalogBrand);
-        AssertSqlContainsKeyStatements(CatalogSequenceScripts.CatalogType);
+        AssertSequenceScript(CatalogSequenceScripts.CatalogItem, "[dbo].[catalog_hilo]");
+        AssertSequenceScript(CatalogSequenceScripts.CatalogBrand, "[dbo].[catalog_brand_hilo]");
+        AssertSequenceScript(CatalogSequenceScripts.CatalogType, "[dbo].[catalog_type_hilo]");
+    }
+
+    [TestMethod]
+    public void CatalogSequenceInstaller_StripsUseStatements()
+    {
+#if NET472
+        var installer = Type.GetType("eShopLegacy.Catalog.Seeding.CatalogSequenceInstaller, eShopLegacy.Common", throwOnError: false);
+        Assert.IsNotNull(installer, "CatalogSequenceInstaller type could not be loaded.");
+        var normalize = installer.GetMethod("NormalizeScript", BindingFlags.NonPublic | BindingFlags.Static);
+        Assert.IsNotNull(normalize, "NormalizeScript helper is missing.");
+
+        var script = "USE [MyDb]\r\nCREATE SEQUENCE [dbo].[catalog_hilo]";
+        var normalized = (string?)normalize.Invoke(null, new object[] { script });
+
+        Assert.IsNotNull(normalized);
+        Assert.IsFalse(normalized.Contains("USE", StringComparison.OrdinalIgnoreCase));
+        StringAssert.Contains(normalized, "CREATE SEQUENCE");
+#else
+        Assert.Inconclusive("Sequence installer is only available for the EF6 target.");
+#endif
     }
 
     private static void AssertHasBytes(Stream? stream)
@@ -35,9 +58,12 @@ public class CatalogResourceTests
         }
     }
 
-    private static void AssertSqlContainsKeyStatements(string sql)
+    private static void AssertSequenceScript(string sql, string sequenceName)
     {
         Assert.IsFalse(string.IsNullOrWhiteSpace(sql));
         StringAssert.Contains(sql, "CREATE SEQUENCE");
+        StringAssert.Contains(sql, sequenceName);
+        StringAssert.Contains(sql, "INCREMENT BY 10");
+        StringAssert.DoesNotMatch(sql, new Regex("DROP\\s+SEQUENCE", RegexOptions.IgnoreCase));
     }
 }
