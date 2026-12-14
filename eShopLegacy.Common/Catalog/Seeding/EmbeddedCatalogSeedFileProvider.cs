@@ -10,7 +10,7 @@ public sealed class EmbeddedCatalogSeedFileProvider : ICatalogSeedFileProvider
     public static EmbeddedCatalogSeedFileProvider Instance { get; } = new();
 
     private readonly Assembly _assembly = typeof(EmbeddedCatalogSeedFileProvider).GetTypeInfo().Assembly;
-    private const string ResourcePrefix = "eShopLegacy.Common.Resources.Setup.";
+    private const string ResourcePrefix = "eShopLegacy.Resources.Setup.";
 
     private EmbeddedCatalogSeedFileProvider()
     {

@@ -27,22 +27,47 @@ namespace eShopLegacyMVC.Models.Infrastructure
             }
 
             Directory.CreateDirectory(_picturesPath);
-            var directory = new DirectoryInfo(_picturesPath);
-            foreach (var file in directory.GetFiles())
-            {
-                file.Delete();
-            }
 
-            using var archive = new ZipArchive(archiveStream, ZipArchiveMode.Read, leaveOpen: true);
-            foreach (var entry in archive.Entries)
+            var tempDirectory = Path.Combine(Path.GetTempPath(), $"catalog-pictures-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(tempDirectory);
+
+            try
             {
-                if (string.IsNullOrEmpty(entry.Name))
+                using var archive = new ZipArchive(archiveStream, ZipArchiveMode.Read, leaveOpen: true);
+                foreach (var entry in archive.Entries)
                 {
-                    continue;
-                }
+                    if (string.IsNullOrEmpty(entry.Name))
+                    {
+                        continue;
+                    }
 
-                var destinationPath = Path.Combine(_picturesPath, entry.Name);
-                entry.ExtractToFile(destinationPath, overwrite: true);
+                    var tempFilePath = Path.Combine(tempDirectory, entry.Name);
+                    Directory.CreateDirectory(Path.GetDirectoryName(tempFilePath)!);
+
+                    using (var entryStream = entry.Open())
+                    using (var tempFile = File.Create(tempFilePath))
+                    {
+                        entryStream.CopyTo(tempFile);
+                    }
+
+                    var destinationPath = Path.Combine(_picturesPath, entry.Name);
+                    Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
+                    File.Copy(tempFilePath, destinationPath, overwrite: true);
+                }
+            }
+            finally
+            {
+                try
+                {
+                    if (Directory.Exists(tempDirectory))
+                    {
+                        Directory.Delete(tempDirectory, recursive: true);
+                    }
+                }
+                catch
+                {
+                    // Swallow cleanup exceptions – existing files are already intact.
+                }
             }
         }
     }

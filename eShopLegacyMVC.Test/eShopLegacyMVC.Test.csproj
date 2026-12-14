@@ -65,6 +65,7 @@
     <Reference Include="System.ComponentModel.DataAnnotations" />
     <Reference Include="System.Configuration" />
     <Reference Include="System.Core" />
+    <Reference Include="System.IO.Compression" />
     <Reference Include="System.Runtime.CompilerServices.Unsafe, Version=4.0.4.1, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a, processorArchitecture=MSIL">
       <HintPath>..\packages\System.Runtime.CompilerServices.Unsafe.4.5.3\lib\net461\System.Runtime.CompilerServices.Unsafe.dll</HintPath>
     </Reference>
@@ -115,6 +116,7 @@
     <Compile Include="Services\FileServiceTest.cs" />
     <Compile Include="Models\CatalogItemTest.cs" />
     <Compile Include="Models\CatalogDBContextTest.cs" />
+    <Compile Include="Models\Infrastructure\FileSystemCatalogPictureSinkTests.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="app.config" />

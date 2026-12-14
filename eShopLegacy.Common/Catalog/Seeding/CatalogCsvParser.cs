@@ -210,7 +210,7 @@ internal static class CatalogCsvParser
             throw new InvalidOperationException($"CSV row is missing required column '{header}'.");
         }
 
-        return row[index].Trim('"').Trim();
+        return NormalizeValue(row[index]);
     }
 
     private static void PopulateOptionalInt(string[] row, string[] headers, string header, Action<int> setter)
@@ -221,7 +221,7 @@ internal static class CatalogCsvParser
             return;
         }
 
-        var value = row[index].Trim('"').Trim();
+        var value = NormalizeValue(row[index]);
         if (string.IsNullOrEmpty(value))
         {
             return;
@@ -243,7 +243,7 @@ internal static class CatalogCsvParser
             return;
         }
 
-        var value = row[index].Trim('"').Trim();
+        var value = NormalizeValue(row[index]);
         if (string.IsNullOrEmpty(value))
         {
             return;
@@ -255,5 +255,26 @@ internal static class CatalogCsvParser
         }
 
         setter(parsed);
+    }
+
+    private static string NormalizeValue(string value)
+    {
+        if (value == null)
+        {
+            return string.Empty;
+        }
+
+        var trimmed = value.Trim();
+        if (trimmed.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        if (trimmed.Length >= 2 && trimmed[0] == '"' && trimmed[trimmed.Length - 1] == '"')
+        {
+            trimmed = trimmed.Substring(1, trimmed.Length - 2);
+        }
+
+        return trimmed.Replace("\"\"", "\"");
     }
 }

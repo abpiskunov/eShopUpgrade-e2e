@@ -8,7 +8,7 @@ namespace eShopLegacy.Catalog.Seeding;
 
 internal static class CatalogSequenceScripts
 {
-    private const string ResourcePrefix = "eShopLegacy.Common.Resources.Sql.";
+    private const string ResourcePrefix = "eShopLegacy.Resources.Sql.";
 
     public static string CatalogItem => Load("dbo.catalog_hilo.Sequence.sql");
     public static string CatalogBrand => Load("dbo.catalog_brand_hilo.Sequence.sql");
