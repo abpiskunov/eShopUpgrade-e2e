@@ -15,9 +15,8 @@
 
 ## Required actions to unblock planning
 
-1. Install the .NET Framework 4.6.1 and 4.7.2 developer targeting packs (or a compatible reference-pack bundle) on the assessment runner so the analyzer can evaluate the existing projects.
-2. Re-run the assessment task `tsk_01M9SEXXKKQ3NWFVNXKBN1DPQN` (or a new scan with the same scope) until `assess_dotnet_projects` publishes a complete project graph and the synthesis accepts coverage.
-3. Commit the regenerated assessment folder (expected at `.github/upgrades/scenarios/dotnet-version-upgrade/assessment.md`) together with the investigation report so this planning task can reference concrete findings.
-4. Resume delivery planning once an accepted synthesis exists; at that point, create decision spikes for the unresolved hosting/messaging/data-layer choices, lay out migration waves, and define the required final validation stage per the scenario.
+1. Recover the already-produced assessment bundle that was committed at `5ae8a897cd07610055db1880c984626b2b6848a0`, including `.github/upgrades/scenarios/dotnet-version-upgrade/assessment.md`, the rendered investigation report, and the analyzer output they summarize.
+2. Restore the missing retained payload and successful-attempt provenance for `assessment_01M9SFK1VQ0WSTY2ZVA7VD79Y9` vs. `assessment_01M9SJ3GB1SYSZ14KZSDR18YA5` so coverage acceptance can be judged without running a new scan—per the recovery note, rescanning or guessing a new render is not authorized.
+3. Once the recovered artifacts demonstrate accepted coverage (picked count 4, outside-picked resolved []), resume delivery planning: record any unresolved hosting/messaging/data-layer decisions as spikes, shape migration waves, and define the final validation stage based on the now-available evidence.
 
 Until those steps are complete, producing a “delivery plan” would be a guess and would violate the evidence-backed requirement.
