@@ -32,9 +32,25 @@ public abstract class HiLoSequenceGenerator
         {
             if (_remaining == 0)
             {
-                _current = loadNextHi();
+                var next = loadNextHi();
+                if (next < 0)
+                {
+                    throw new InvalidOperationException("Sequence values must be non-negative.");
+                }
+
+                if (next > int.MaxValue - (_increment - 1))
+                {
+                    throw new OverflowException("Sequence allocation would exceed the maximum Int32 value.");
+                }
+
+                _current = next;
                 _remaining = _increment - 1;
                 return _current;
+            }
+
+            if (_current == int.MaxValue)
+            {
+                throw new OverflowException("Sequence allocation exceeded Int32.MaxValue.");
             }
 
             _remaining--;
