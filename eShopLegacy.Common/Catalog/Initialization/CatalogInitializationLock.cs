@@ -32,6 +32,8 @@ public sealed class CatalogInitializationLock : IAsyncDisposable
         }
 
         var connection = new SqlConnection(connectionString);
+        try
+        {
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
 
         await using var command = connection.CreateCommand();
@@ -47,14 +49,19 @@ public sealed class CatalogInitializationLock : IAsyncDisposable
 
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
-        var result = (int?)resultParameter.Value ?? -999;
+        var result = Convert.ToInt32(resultParameter.Value);
         if (result < 0)
         {
-            await connection.DisposeAsync().ConfigureAwait(false);
-            throw new DbException($"Failed to acquire catalog initialization lock (result code {result}).");
+            throw new InvalidOperationException($"Failed to acquire catalog initialization lock (result code {result}).");
         }
 
         return new CatalogInitializationLock(connection, resource);
+        }
+        catch
+        {
+            await connection.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
     public async ValueTask DisposeAsync()

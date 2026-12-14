@@ -11,8 +11,6 @@ public sealed class CatalogInitializationOptions
 
     public bool UseMockData { get; set; }
 
-    public bool ForceReinitialize { get; set; }
-
     public string ApplicationLockResource
     {
         get => _lockResource;
@@ -32,7 +30,7 @@ public sealed class CatalogInitializationOptions
         get => _lockTimeout;
         set
         {
-            if (value <= TimeSpan.Zero)
+            if (value <= TimeSpan.Zero || value.TotalMilliseconds > int.MaxValue)
             {
                 throw new ArgumentOutOfRangeException(nameof(value), "Lock timeout must be positive.");
             }
@@ -54,7 +52,5 @@ public sealed class CatalogInitializationOptions
             _commandTimeout = value;
         }
     }
-
-    public bool ReplacePicturesAfterSeeding { get; set; } = true;
 }
 #endif

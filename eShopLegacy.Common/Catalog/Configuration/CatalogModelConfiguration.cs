@@ -59,6 +59,7 @@ public static class CatalogModelConfiguration
     }
 }
 #else
+using eShopLegacy.Catalog.Seeding;
 using eShopLegacyMVC.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -69,6 +70,7 @@ public static class CatalogModelConfiguration
 {
     public static void Configure(ModelBuilder builder)
     {
+        builder.HasDefaultSchema("dbo");
         ConfigureCatalogType(builder.Entity<CatalogType>());
         ConfigureCatalogBrand(builder.Entity<CatalogBrand>());
         ConfigureCatalogItem(builder.Entity<CatalogItem>());
@@ -78,7 +80,7 @@ public static class CatalogModelConfiguration
     {
         entity.ToTable("CatalogType");
         entity.HasKey(ci => ci.Id);
-        entity.Property(ci => ci.Id).ValueGeneratedNever();
+        entity.Property(ci => ci.Id).UseIdentityColumn();
         entity.Property(cb => cb.Type)
             .IsRequired()
             .HasMaxLength(100);
@@ -88,7 +90,7 @@ public static class CatalogModelConfiguration
     {
         entity.ToTable("CatalogBrand");
         entity.HasKey(ci => ci.Id);
-        entity.Property(ci => ci.Id).ValueGeneratedNever();
+        entity.Property(ci => ci.Id).UseIdentityColumn();
         entity.Property(cb => cb.Brand)
             .IsRequired()
             .HasMaxLength(100);
@@ -99,7 +101,7 @@ public static class CatalogModelConfiguration
         entity.ToTable("Catalog");
         entity.HasKey(ci => ci.Id);
         entity.Property(ci => ci.Id)
-            .UseHiLo(CatalogSequenceNames.CatalogItems, schema: "dbo")
+            .HasValueGenerator<CatalogItemValueGenerator>()
             .ValueGeneratedOnAdd();
         entity.Property(ci => ci.Name)
             .IsRequired()
@@ -115,11 +117,13 @@ public static class CatalogModelConfiguration
         entity.HasOne(ci => ci.CatalogBrand)
             .WithMany()
             .HasForeignKey(ci => ci.CatalogBrandId)
-            .OnDelete(DeleteBehavior.Restrict);
+            .HasConstraintName("FK_dbo.Catalog_dbo.CatalogBrand_CatalogBrandId")
+            .OnDelete(DeleteBehavior.Cascade);
         entity.HasOne(ci => ci.CatalogType)
             .WithMany()
             .HasForeignKey(ci => ci.CatalogTypeId)
-            .OnDelete(DeleteBehavior.Restrict);
+            .HasConstraintName("FK_dbo.Catalog_dbo.CatalogType_CatalogTypeId")
+            .OnDelete(DeleteBehavior.Cascade);
     }
 }
 #endif

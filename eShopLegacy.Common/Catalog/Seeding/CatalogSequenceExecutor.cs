@@ -53,6 +53,8 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace eShopLegacy.Catalog.Seeding;
 
@@ -93,6 +95,8 @@ public static class CatalogSequenceExecutor
         await using var command = connection.CreateCommand();
         command.CommandText = $"SELECT NEXT VALUE FOR {qualifiedName}";
         command.CommandType = CommandType.Text;
+        command.Transaction = database.CurrentTransaction?.GetDbTransaction();
+        command.CommandTimeout = database.GetCommandTimeout() ?? 30;
 
         var shouldClose = connection.State != ConnectionState.Open;
 

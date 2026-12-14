@@ -17,7 +17,6 @@ public sealed class CatalogInitializationService
     private readonly CatalogSeedOptions _seedOptions;
     private readonly ICatalogSeedFileProvider _fileProvider;
     private readonly ICatalogPictureSink _pictureSink;
-    private readonly CatalogItemHiLoSequence _itemSequence;
     private readonly CatalogInitializationOptions _initializationOptions;
 
     public CatalogInitializationService(
@@ -32,7 +31,7 @@ public sealed class CatalogInitializationService
         _seedOptions = seedOptions ?? throw new ArgumentNullException(nameof(seedOptions));
         _fileProvider = fileProvider ?? throw new ArgumentNullException(nameof(fileProvider));
         _pictureSink = pictureSink ?? throw new ArgumentNullException(nameof(pictureSink));
-        _itemSequence = itemSequence ?? throw new ArgumentNullException(nameof(itemSequence));
+        _ = itemSequence ?? throw new ArgumentNullException(nameof(itemSequence));
         _initializationOptions = initializationOptions ?? throw new ArgumentNullException(nameof(initializationOptions));
     }
 
@@ -58,13 +57,6 @@ public sealed class CatalogInitializationService
 
         preflightContext.Database.SetCommandTimeout(_initializationOptions.CommandTimeout);
 
-        var hasCatalogItems = await preflightContext.CatalogItems.AsNoTracking()
-            .AnyAsync(cancellationToken).ConfigureAwait(false);
-        if (hasCatalogItems && !_initializationOptions.ForceReinitialize)
-        {
-            return;
-        }
-
         var dataSource = new CatalogSeedDataSource(_seedOptions, _fileProvider);
         var executionStrategy = preflightContext.Database.CreateExecutionStrategy();
 
@@ -77,35 +69,32 @@ public sealed class CatalogInitializationService
                 .BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
                 .ConfigureAwait(false);
 
-            await CatalogSequenceInstaller.EnsureSequencesAsync(seedingContext.Database, cancellationToken).ConfigureAwait(false);
-
-            if (_initializationOptions.ForceReinitialize)
+            await seedingContext.Database.ExecuteSqlRawAsync(
+                CatalogSchemaScripts.Preflight, cancellationToken).ConfigureAwait(false);
+            var hasItems = await seedingContext.CatalogItems.AnyAsync(cancellationToken).ConfigureAwait(false);
+            var hasBrands = await seedingContext.CatalogBrands.AnyAsync(cancellationToken).ConfigureAwait(false);
+            var hasTypes = await seedingContext.CatalogTypes.AnyAsync(cancellationToken).ConfigureAwait(false);
+            if (hasItems && hasBrands && hasTypes)
             {
-                await RemoveExistingCatalogDataAsync(seedingContext, cancellationToken).ConfigureAwait(false);
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            if (hasItems || hasBrands || hasTypes)
+            {
+                throw new InvalidOperationException("Partial catalog data exists. Reconcile it through the deployment owner; initialization never deletes or merges existing rows.");
             }
 
             await SeedAsync(seedingContext, dataSource, cancellationToken).ConfigureAwait(false);
 
+            // Upload before commit: failure rolls back all seed rows; retries overwrite only seed names.
+            dataSource.ReplacePicturesFromArchive(_pictureSink);
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         }).ConfigureAwait(false);
-
-        if (_initializationOptions.ReplacePicturesAfterSeeding)
-        {
-            dataSource.ReplacePicturesFromArchive(_pictureSink);
-        }
     }
 
     private CatalogDbContext CreateContext()
     {
         return new CatalogDbContext(_dbContextOptions);
-    }
-
-    private static async Task RemoveExistingCatalogDataAsync(CatalogDbContext context, CancellationToken cancellationToken)
-    {
-        context.CatalogItems.RemoveRange(context.CatalogItems);
-        context.CatalogBrands.RemoveRange(context.CatalogBrands);
-        context.CatalogTypes.RemoveRange(context.CatalogTypes);
-        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private async Task SeedAsync(
@@ -118,6 +107,7 @@ public sealed class CatalogInitializationService
             context.CatalogTypes,
             dataSource.GetCatalogTypes(),
             CatalogSequenceNames.CatalogTypes,
+            "CatalogType",
             (entity, id) => entity.Id = id,
             cancellationToken).ConfigureAwait(false);
 
@@ -126,6 +116,7 @@ public sealed class CatalogInitializationService
             context.CatalogBrands,
             dataSource.GetCatalogBrands(),
             CatalogSequenceNames.CatalogBrands,
+            "CatalogBrand",
             (entity, id) => entity.Id = id,
             cancellationToken).ConfigureAwait(false);
 
@@ -135,6 +126,23 @@ public sealed class CatalogInitializationService
             .ToDictionaryAsync(b => b.Brand, b => b.Id, cancellationToken).ConfigureAwait(false);
 
         var catalogItems = dataSource.GetCatalogItems(catalogTypeLookup, catalogBrandLookup);
+        using var itemCsv = _seedOptions.UseCustomizationData ? _fileProvider.OpenCatalogItemsCsv() : null;
+        if (!_seedOptions.UseCustomizationData || itemCsv == null)
+        {
+            var defaultTypes = new Dictionary<int, string>();
+            foreach (var type in CatalogSeedDefaults.GetPreconfiguredCatalogTypes())
+                defaultTypes.Add(type.Id, type.Type);
+            var defaultBrands = new Dictionary<int, string>();
+            foreach (var brand in CatalogSeedDefaults.GetPreconfiguredCatalogBrands())
+                defaultBrands.Add(brand.Id, brand.Brand);
+            foreach (var item in catalogItems)
+            {
+                item.CatalogTypeId = catalogTypeLookup[defaultTypes[item.CatalogTypeId]];
+                item.CatalogBrandId = catalogBrandLookup[defaultBrands[item.CatalogBrandId]];
+            }
+        }
+        if (catalogItems.Count == 0)
+            throw new InvalidOperationException("Seed input must contain catalog items.");
         await InsertCatalogItemsAsync(context, catalogItems, cancellationToken).ConfigureAwait(false);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -149,9 +157,10 @@ public sealed class CatalogInitializationService
             return;
         }
 
+        var sequence = new CatalogItemHiLoSequence();
         foreach (var item in catalogItems)
         {
-            item.Id = _itemSequence.GetNextValue(
+            item.Id = sequence.GetNextValue(
                 () => CatalogSequenceExecutor.FetchNextValue(context.Database, CatalogSequenceNames.CatalogItems));
 
             await context.CatalogItems.AddAsync(item, cancellationToken).ConfigureAwait(false);
@@ -163,24 +172,31 @@ public sealed class CatalogInitializationService
         DbSet<TEntity> set,
         IReadOnlyList<TEntity> entities,
         string sequenceName,
+        string tableName,
         Action<TEntity, int> assignId,
         CancellationToken cancellationToken)
         where TEntity : class
     {
         if (entities.Count == 0)
         {
-            return;
+            throw new InvalidOperationException($"Seed input must contain {tableName} rows.");
         }
 
+        var sequence = new CatalogItemHiLoSequence();
         foreach (var entity in entities)
         {
-            var id = await CatalogSequenceExecutor.FetchNextValueAsync(
-                context.Database,
-                sequenceName,
-                cancellationToken).ConfigureAwait(false);
+            var id = sequence.GetNextValue(() =>
+                CatalogSequenceExecutor.FetchNextValue(context.Database, sequenceName));
             assignId(entity, id);
             await set.AddAsync(entity, cancellationToken).ConfigureAwait(false);
         }
+        var enableIdentity = tableName == "CatalogType"
+            ? "SET IDENTITY_INSERT [dbo].[CatalogType] ON" : "SET IDENTITY_INSERT [dbo].[CatalogBrand] ON";
+        var disableIdentity = tableName == "CatalogType"
+            ? "SET IDENTITY_INSERT [dbo].[CatalogType] OFF" : "SET IDENTITY_INSERT [dbo].[CatalogBrand] OFF";
+        await context.Database.ExecuteSqlRawAsync(enableIdentity, cancellationToken).ConfigureAwait(false);
+        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await context.Database.ExecuteSqlRawAsync(disableIdentity, cancellationToken).ConfigureAwait(false);
     }
 }
 #endif
