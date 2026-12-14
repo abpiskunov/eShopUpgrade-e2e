@@ -29,6 +29,26 @@ namespace eShopLegacy.Utilities.Caching
             return new SqlServerCache(Options.Create(options));
         }
 
+        public static DistributedCacheEntryOptions CreateEntryOptions(LegacySqlServerCacheOptions source)
+        {
+            _ = source ?? throw new ArgumentNullException(nameof(source));
+            source.Validate();
+
+            var entryOptions = new DistributedCacheEntryOptions();
+
+            if (source.DefaultAbsoluteExpiration.HasValue)
+            {
+                entryOptions.AbsoluteExpirationRelativeToNow = source.DefaultAbsoluteExpiration;
+            }
+
+            if (source.DefaultSlidingExpiration.HasValue)
+            {
+                entryOptions.SlidingExpiration = source.DefaultSlidingExpiration;
+            }
+
+            return entryOptions;
+        }
+
         private static void Apply(LegacySqlServerCacheOptions source, MsSqlServerCacheOptions destination)
         {
             destination.ConnectionString = source.ConnectionString;

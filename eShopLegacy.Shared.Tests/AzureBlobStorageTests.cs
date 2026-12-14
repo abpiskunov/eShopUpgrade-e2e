@@ -75,6 +75,51 @@ namespace eShopLegacy.Shared.Tests
             await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => storage.UploadAsync(new[] { upload }, CancellationToken.None));
         }
 
+        [TestMethod]
+        public async Task UploadAsync_DoesNotDisposeCallerStreamsOnSuccess()
+        {
+            var container = new InMemoryBlobContainer();
+            var options = new DocumentBlobStorageOptions { ConnectionString = "UseDevelopmentStorage=true", ContainerName = "docs" };
+            var storage = new AzureBlobDocumentStorage(options, container);
+            var stream = new TrackingMemoryStream("hello");
+
+            await storage.UploadAsync(new[] { new NamedStreamUpload("alpha.txt", "text/plain", stream) }, CancellationToken.None);
+
+            Assert.IsFalse(stream.Disposed);
+            stream.Position = 0;
+            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, bufferSize: 1024, leaveOpen: true);
+            Assert.AreEqual("hello", reader.ReadToEnd());
+        }
+
+        [TestMethod]
+        public async Task UploadAsync_DoesNotDisposeCallerStreamsOnFailure()
+        {
+            var container = new FailingBlobContainer();
+            var options = new DocumentBlobStorageOptions { ConnectionString = "UseDevelopmentStorage=true", ContainerName = "docs" };
+            var storage = new AzureBlobDocumentStorage(options, container);
+            var stream = new TrackingMemoryStream("payload");
+
+            await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => storage.UploadAsync(new[] { new NamedStreamUpload("file.txt", "text/plain", stream) }, CancellationToken.None));
+
+            Assert.IsFalse(stream.Disposed);
+            Assert.AreEqual(0, stream.Position);
+        }
+
+        [TestMethod]
+        public async Task UploadAsync_DoesNotDisposeCallerStreamsWhenCancelled()
+        {
+            var container = new CancellableBlobContainer();
+            var options = new DocumentBlobStorageOptions { ConnectionString = "UseDevelopmentStorage=true", ContainerName = "docs" };
+            var storage = new AzureBlobDocumentStorage(options, container);
+            var stream = new TrackingMemoryStream("payload");
+            using var cts = new CancellationTokenSource();
+            cts.Cancel();
+
+            await Assert.ThrowsExceptionAsync<OperationCanceledException>(() => storage.UploadAsync(new[] { new NamedStreamUpload("file.txt", "text/plain", stream) }, cts.Token));
+
+            Assert.IsFalse(stream.Disposed);
+        }
+
         private static MemoryStream CreateStream(string text) => new MemoryStream(Encoding.UTF8.GetBytes(text));
 
         private sealed class InMemoryBlobContainer : IBlobContainer
@@ -107,6 +152,55 @@ namespace eShopLegacy.Shared.Tests
                 var stream = new MemoryStream(value.Bytes, writable: false);
                 return Task.FromResult(new StoredFileDownload(fileName, value.ContentType, stream));
             }
+        }
+
+        private sealed class TrackingMemoryStream : MemoryStream
+        {
+            public TrackingMemoryStream(string content)
+                : base(Encoding.UTF8.GetBytes(content))
+            {
+            }
+
+            public bool Disposed { get; private set; }
+
+            protected override void Dispose(bool disposing)
+            {
+                Disposed = true;
+                base.Dispose(disposing);
+            }
+        }
+
+        private sealed class FailingBlobContainer : IBlobContainer
+        {
+            public Task EnsureCreatedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+            public Task<IReadOnlyList<string>> ListAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
+
+            public Task UploadAsync(string fileName, string contentType, Stream content, CancellationToken cancellationToken)
+            {
+                throw new InvalidOperationException("upload failed");
+            }
+
+            public Task<StoredFileDownload> DownloadAsync(string fileName, CancellationToken cancellationToken) => throw new FileNotFoundException(fileName);
+        }
+
+        private sealed class CancellableBlobContainer : IBlobContainer
+        {
+            public Task EnsureCreatedAsync(CancellationToken cancellationToken)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return Task.CompletedTask;
+            }
+
+            public Task<IReadOnlyList<string>> ListAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
+
+            public Task UploadAsync(string fileName, string contentType, Stream content, CancellationToken cancellationToken)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                throw new OperationCanceledException(cancellationToken);
+            }
+
+            public Task<StoredFileDownload> DownloadAsync(string fileName, CancellationToken cancellationToken) => throw new FileNotFoundException(fileName);
         }
     }
 }

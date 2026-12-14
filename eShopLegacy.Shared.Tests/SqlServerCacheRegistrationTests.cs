@@ -1,5 +1,10 @@
 using System;
+using System.Text;
+using System.Threading.Tasks;
 using eShopLegacy.Utilities.Caching;
+using Microsoft.Extensions.Caching.Distributed;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using LegacySqlServerCacheOptions = eShopLegacy.Common.Caching.SqlServerCacheOptions;
 using ProviderSqlServerCacheOptions = Microsoft.Extensions.Caching.SqlServer.SqlServerCacheOptions;
@@ -43,6 +48,58 @@ namespace eShopLegacy.Shared.Tests
             };
 
             Assert.ThrowsException<NotSupportedException>(() => SqlServerCacheRegistration.BuildOptions(options));
+        }
+
+        [TestMethod]
+        public void CreateEntryOptions_ProducesAbsoluteAndSlidingDurations()
+        {
+            var options = new LegacySqlServerCacheOptions
+            {
+                ConnectionString = "Server=(local); Database=cache;",
+                DefaultSlidingExpiration = TimeSpan.FromMinutes(15),
+                DefaultAbsoluteExpiration = TimeSpan.FromHours(2)
+            };
+
+            var entryOptions = SqlServerCacheRegistration.CreateEntryOptions(options);
+
+            Assert.AreEqual(TimeSpan.FromMinutes(15), entryOptions.SlidingExpiration);
+            Assert.AreEqual(TimeSpan.FromHours(2), entryOptions.AbsoluteExpirationRelativeToNow);
+        }
+
+        [TestMethod]
+        public async Task CreateEntryOptions_DriveEntryExpiryWithMemoryCache()
+        {
+            var options = new LegacySqlServerCacheOptions
+            {
+                ConnectionString = "Server=(local); Database=cache;",
+                DefaultSlidingExpiration = TimeSpan.FromMilliseconds(250),
+                DefaultAbsoluteExpiration = TimeSpan.FromMilliseconds(800)
+            };
+
+            var entryOptions = SqlServerCacheRegistration.CreateEntryOptions(options);
+            var cache = CreateMemoryCache();
+            var key = $"test:{Guid.NewGuid():N}";
+            var payload = Encoding.UTF8.GetBytes("value");
+
+            await cache.SetAsync(key, payload, entryOptions);
+            var firstRead = await cache.GetStringAsync(key);
+            Assert.AreEqual("value", firstRead);
+
+            await Task.Delay(200);
+            await cache.RefreshAsync(key);
+            await Task.Delay(200);
+            var refreshedRead = await cache.GetStringAsync(key);
+            Assert.AreEqual("value", refreshedRead);
+
+            await Task.Delay(500);
+            var expiredRead = await cache.GetStringAsync(key);
+            Assert.IsNull(expiredRead);
+        }
+
+        private static IDistributedCache CreateMemoryCache()
+        {
+            var options = Options.Create(new MemoryDistributedCacheOptions());
+            return new MemoryDistributedCache(options);
         }
     }
 }

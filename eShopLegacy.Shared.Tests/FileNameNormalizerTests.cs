@@ -19,5 +19,26 @@ namespace eShopLegacy.Shared.Tests
         {
             Assert.ThrowsException<InvalidOperationException>(() => FileNameNormalizer.Normalize("../secret.txt"));
         }
+
+        [TestMethod]
+        public void Normalize_RejectsTrimmedTraversalSegments()
+        {
+            Assert.ThrowsException<InvalidOperationException>(() => FileNameNormalizer.Normalize("dir/ .. "));
+            Assert.ThrowsException<InvalidOperationException>(() => FileNameNormalizer.Normalize("dir/ . "));
+        }
+
+        [TestMethod]
+        public void Normalize_RejectsStandardInvalidCharactersRegardlessOfPlatform()
+        {
+            Assert.ThrowsException<InvalidOperationException>(() => FileNameNormalizer.Normalize("bad*.txt"));
+            Assert.ThrowsException<InvalidOperationException>(() => FileNameNormalizer.Normalize("file:stream.txt"));
+        }
+
+        [TestMethod]
+        public void Normalize_ReturnsTrimmedBasename()
+        {
+            var normalized = FileNameNormalizer.Normalize("  uploads /  my-file .txt  ");
+            Assert.AreEqual("my-file .txt", normalized);
+        }
     }
 }
