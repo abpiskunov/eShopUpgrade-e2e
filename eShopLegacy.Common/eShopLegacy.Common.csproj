@@ -10,6 +10,7 @@
     <PackageReference Include="System.Security.Cryptography.Pkcs" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
+    <Reference Include="System.IO.Compression" />
     <PackageReference Include="EntityFramework" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" PrivateAssets="all" />
   </ItemGroup>
@@ -24,5 +25,7 @@
     <EmbeddedResource Include="Resources\Sql\dbo.catalog_hilo.Sequence.sql" />
     <EmbeddedResource Include="Resources\Sql\dbo.catalog_brand_hilo.Sequence.sql" />
     <EmbeddedResource Include="Resources\Sql\dbo.catalog_type_hilo.Sequence.sql" />
+    <EmbeddedResource Include="Resources\Sql\Catalog.Schema.sql" />
+    <EmbeddedResource Include="Resources\Sql\Catalog.Preflight.sql" />
   </ItemGroup>
 </Project>

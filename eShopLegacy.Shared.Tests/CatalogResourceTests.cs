@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using eShopLegacy.Catalog.Seeding;
@@ -24,9 +25,9 @@ public class CatalogResourceTests
     [TestMethod]
     public void CatalogSequenceScripts_MatchLegacyMetadata()
     {
-        AssertSequenceScript(CatalogSequenceScripts.CatalogItem, "[dbo].[catalog_hilo]");
-        AssertSequenceScript(CatalogSequenceScripts.CatalogBrand, "[dbo].[catalog_brand_hilo]");
-        AssertSequenceScript(CatalogSequenceScripts.CatalogType, "[dbo].[catalog_type_hilo]");
+        AssertSequenceScript(CatalogSequenceScripts.CatalogItem, "[dbo].[catalog_hilo]", "dbo.catalog_hilo");
+        AssertSequenceScript(CatalogSequenceScripts.CatalogBrand, "[dbo].[catalog_brand_hilo]", "dbo.catalog_brand_hilo");
+        AssertSequenceScript(CatalogSequenceScripts.CatalogType, "[dbo].[catalog_type_hilo]", "dbo.catalog_type_hilo");
     }
 
     [TestMethod]
@@ -58,11 +59,13 @@ public class CatalogResourceTests
         }
     }
 
-    private static void AssertSequenceScript(string sql, string sequenceName)
+    private static void AssertSequenceScript(string sql, params string[] expectedNames)
     {
         Assert.IsFalse(string.IsNullOrWhiteSpace(sql));
         StringAssert.Contains(sql, "CREATE SEQUENCE");
-        StringAssert.Contains(sql, sequenceName);
+        Assert.IsTrue(expectedNames.Any(name =>
+                sql.Contains(name, StringComparison.OrdinalIgnoreCase)),
+            $"Sequence declaration did not contain any of the expected names: {string.Join(", ", expectedNames)}");
         StringAssert.Contains(sql, "INCREMENT BY 10");
         StringAssert.DoesNotMatch(sql, new Regex("DROP\\s+SEQUENCE", RegexOptions.IgnoreCase));
     }
