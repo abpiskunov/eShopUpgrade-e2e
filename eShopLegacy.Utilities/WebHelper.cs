@@ -1,9 +1,18 @@
-﻿using System.Web;
-
+#nullable enable
 namespace eShopLegacy.Utilities
 {
-    public class WebHelper
+    public static class WebHelper
     {
-        public static string UserAgent => HttpContext.Current.Request.UserAgent;
+        public static string? UserAgent => WebHelperDefaults.GetFrameworkUserAgent();
+
+        public static string? ResolveUserAgent(string? requestUserAgent)
+        {
+            if (!string.IsNullOrWhiteSpace(requestUserAgent))
+            {
+                return requestUserAgent;
+            }
+
+            return WebHelperDefaults.GetFrameworkUserAgent();
+        }
     }
 }

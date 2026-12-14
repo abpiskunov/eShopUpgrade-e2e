@@ -1,24 +1,59 @@
-﻿using System.IO;
-using System.Runtime.Serialization.Formatters.Binary;
+﻿using System;
+using System.IO;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 
 namespace eShopLegacy.Utilities
 {
     public class Serializing
     {
-        public Stream SerializeBinary(object input)
+        private static readonly JsonSerializerOptions JsonOptions = new()
+        {
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            PropertyNamingPolicy = null,
+            WriteIndented = false
+        };
+
+        public Stream SerializeJson<T>(T input)
         {
             var stream = new MemoryStream();
-            var binaryFormatter = new BinaryFormatter();
-            binaryFormatter.Serialize(stream, input);
-            stream.Seek(0, SeekOrigin.Begin);
+            SerializeJson(input, stream);
             return stream;
         }
 
-        public object DeserializeBinary(Stream stream)
+        public void SerializeJson<T>(T input, Stream destination)
         {
-            var binaryFormatter = new BinaryFormatter();
-            stream.Seek(0, SeekOrigin.Begin);
-            return binaryFormatter.UnsafeDeserialize(stream, null);
+            if (destination == null)
+            {
+                throw new ArgumentNullException(nameof(destination));
+            }
+
+            JsonSerializer.Serialize(destination, input, JsonOptions);
+            if (destination.CanSeek)
+            {
+                destination.Seek(0, SeekOrigin.Begin);
+            }
+        }
+
+        public T DeserializeJson<T>(Stream stream)
+        {
+            if (stream == null)
+            {
+                throw new ArgumentNullException(nameof(stream));
+            }
+
+            if (stream.CanSeek)
+            {
+                stream.Seek(0, SeekOrigin.Begin);
+            }
+
+            var result = JsonSerializer.Deserialize<T>(stream, JsonOptions);
+            if (result == null)
+            {
+                throw new JsonException("Deserialized value was null.");
+            }
+
+            return result;
         }
     }
 }
