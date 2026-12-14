@@ -33,7 +33,7 @@ namespace eShopLegacyMVC.Test.Models
         public void CatalogItem_StringColumns_PreserveMaxLengths()
         {
             Assert.AreEqual(50, GetMaxLength("CatalogItem", "Name"));
-            Assert.AreEqual(50, GetMaxLength("CatalogItem", "PictureFileName"));
+            Assert.IsNull(GetMaxLength("CatalogItem", "PictureFileName"));
             Assert.IsNull(GetConceptualEntityType("CatalogItem").Properties.SingleOrDefault(p => p.Name == "PictureUri"));
         }
 
@@ -75,7 +75,13 @@ namespace eShopLegacyMVC.Test.Models
         private static int? GetMaxLength(string entityName, string propertyName)
         {
             var property = GetConceptualProperty(entityName, propertyName);
-            return (int?)property.TypeUsage.Facets["MaxLength"].Value;
+            var facet = property.TypeUsage.Facets.SingleOrDefault(f => f.Name == "MaxLength");
+            if (facet == null || facet.IsUnbounded || facet.Value == null)
+            {
+                return null;
+            }
+
+            return facet.Value as int?;
         }
 
         private static EdmProperty GetConceptualProperty(string entityName, string propertyName) =>
