@@ -1,41 +1,18 @@
-﻿#nullable enable
-using System;
-using System.Threading;
-
+#nullable enable
 namespace eShopLegacy.Utilities
 {
     public static class WebHelper
     {
-        private static readonly AsyncLocal<string?> CurrentRequestUserAgent = new();
-        private static IUserAgentAccessor _userAgentAccessor = WebHelperDefaults.CreateDefaultAccessor();
+        public static string? UserAgent => WebHelperDefaults.GetFrameworkUserAgent();
 
-        public static string? UserAgent
+        public static string? ResolveUserAgent(string? requestUserAgent)
         {
-            get
+            if (!string.IsNullOrWhiteSpace(requestUserAgent))
             {
-                var overrideValue = CurrentRequestUserAgent.Value;
-                if (overrideValue != null)
-                {
-                    return overrideValue;
-                }
-
-                return _userAgentAccessor.GetUserAgent();
+                return requestUserAgent;
             }
-        }
 
-        public static void SetCurrentRequestUserAgent(string? userAgent)
-        {
-            CurrentRequestUserAgent.Value = userAgent;
+            return WebHelperDefaults.GetFrameworkUserAgent();
         }
-
-        public static void ConfigureUserAgentAccessor(IUserAgentAccessor accessor)
-        {
-            _userAgentAccessor = accessor ?? throw new ArgumentNullException(nameof(accessor));
-        }
-    }
-
-    public interface IUserAgentAccessor
-    {
-        string? GetUserAgent();
     }
 }

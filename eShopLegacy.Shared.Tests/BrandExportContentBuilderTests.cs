@@ -1,6 +1,7 @@
 using eShopLegacy.Utilities;
 using eShopLegacyMVC.Models;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using System;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Threading.Tasks;
@@ -47,6 +48,40 @@ namespace eShopLegacy.Shared.Tests
 
             StringAssert.Contains(payload, "\"Brand\":\"\"");
             StringAssert.Contains(payload, "Ångström");
+        }
+
+        [TestMethod]
+        public async Task CreateContent_DisposesOwnedStreamWithContentAsync()
+        {
+            var builder = new BrandExportContentBuilder(_serializing);
+            var brands = new List<BrandExportModel>
+            {
+                new() { Id = 5, Brand = "Tailspin" }
+            };
+
+            var content = builder.CreateContent(brands);
+            var stream = await content.ReadAsStreamAsync().ConfigureAwait(false);
+            Assert.AreEqual(0, stream.Position);
+
+            content.Dispose();
+            Assert.ThrowsException<ObjectDisposedException>(() => stream.ReadByte());
+        }
+
+        [TestMethod]
+        public async Task CreateContent_UsesSnapshotOfSourceAsync()
+        {
+            var builder = new BrandExportContentBuilder(_serializing);
+            var brands = new List<BrandExportModel>
+            {
+                new() { Id = 1, Brand = "Before" }
+            };
+
+            var content = builder.CreateContent(brands);
+            brands[0].Brand = "After";
+
+            var payload = await content.ReadAsStringAsync().ConfigureAwait(false);
+            StringAssert.Contains(payload, "Before");
+            Assert.IsFalse(payload.Contains("After"));
         }
     }
 }

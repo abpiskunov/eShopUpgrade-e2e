@@ -7,27 +7,38 @@ namespace eShopLegacy.Shared.Tests
     [TestClass]
     public class WebHelperTests
     {
-        [TestCleanup]
-        public void Cleanup()
+        [TestMethod]
+        public void ResolveUserAgent_PrefersProvidedValue()
         {
-            WebHelper.SetCurrentRequestUserAgent(null);
+            Assert.AreEqual("UA-Shared-Tests", WebHelper.ResolveUserAgent("UA-Shared-Tests"));
+        }
+
+#if NETFRAMEWORK
+        [TestMethod]
+        public void UserAgent_ReadsHttpContextValue()
+        {
+            using var handle = WebHelperTestHooks.OverrideFrameworkUserAgent(() => "Framework-UA");
+            Assert.AreEqual("Framework-UA", WebHelper.UserAgent);
         }
 
         [TestMethod]
-        public void UserAgent_Throws_WhenNoAccessorConfigured()
+        public void ResolveUserAgent_FallsBackToHttpContext()
         {
-            WebHelper.SetCurrentRequestUserAgent(null);
-            Assert.ThrowsException<InvalidOperationException>(() =>
-            {
-                _ = WebHelper.UserAgent;
-            });
+            using var handle = WebHelperTestHooks.OverrideFrameworkUserAgent(() => "Framework-UA");
+            Assert.AreEqual("Framework-UA", WebHelper.ResolveUserAgent(null));
+        }
+#else
+        [TestMethod]
+        public void UserAgent_ThrowsOutsideSystemWeb()
+        {
+            Assert.ThrowsException<InvalidOperationException>(() => _ = WebHelper.UserAgent);
         }
 
         [TestMethod]
-        public void UserAgent_UsesRequestValue_WhenProvided()
+        public void ResolveUserAgent_RequiresValueOutsideSystemWeb()
         {
-            WebHelper.SetCurrentRequestUserAgent("UA-Shared-Tests");
-            Assert.AreEqual("UA-Shared-Tests", WebHelper.UserAgent);
+            Assert.ThrowsException<InvalidOperationException>(() => WebHelper.ResolveUserAgent(null));
         }
+#endif
     }
 }

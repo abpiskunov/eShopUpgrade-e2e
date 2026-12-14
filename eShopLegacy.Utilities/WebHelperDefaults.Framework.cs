@@ -1,18 +1,48 @@
 #if NETFRAMEWORK
 #nullable enable
+using System;
 using System.Web;
 
 namespace eShopLegacy.Utilities
 {
     internal static class WebHelperDefaults
     {
-        public static IUserAgentAccessor CreateDefaultAccessor() => new HttpContextUserAgentAccessor();
+        private static Func<string?>? _override;
 
-        private sealed class HttpContextUserAgentAccessor : IUserAgentAccessor
+        public static string? GetFrameworkUserAgent()
         {
-            public string? GetUserAgent()
+            if (_override is Func<string?> resolver)
             {
-                return HttpContext.Current?.Request?.UserAgent;
+                return resolver();
+            }
+
+            return HttpContext.Current?.Request?.UserAgent;
+        }
+
+        internal static IDisposable OverrideFrameworkUserAgent(Func<string?> resolver)
+        {
+            if (resolver == null)
+            {
+                throw new ArgumentNullException(nameof(resolver));
+            }
+
+            var previous = _override;
+            _override = resolver;
+            return new Reset(previous);
+        }
+
+        private sealed class Reset : IDisposable
+        {
+            private readonly Func<string?>? _previous;
+
+            public Reset(Func<string?>? previous)
+            {
+                _previous = previous;
+            }
+
+            public void Dispose()
+            {
+                _override = _previous;
             }
         }
     }
