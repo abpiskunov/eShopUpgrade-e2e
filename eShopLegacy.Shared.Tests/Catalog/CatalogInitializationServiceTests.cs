@@ -233,11 +233,20 @@ public sealed class CatalogInitializationServiceTests
         var sharedProvider = new ServiceCollection()
             .AddEntityFrameworkInMemoryDatabase()
             .BuildServiceProvider();
-        var sharedRoot = new InMemoryDatabaseRoot();
 
-        var optionsA = CreateOptions(sharedProvider, sharedRoot, "A");
-        var optionsB = CreateOptions(sharedProvider, sharedRoot, "B");
-        var optionsC = CreateOptions(sharedProvider, sharedRoot, "C");
+        static DbContextOptions<CatalogDbContext> SharedOptions(
+            IServiceProvider provider,
+            string databaseName)
+        {
+            return CreateOptions(
+                provider,
+                new InMemoryDatabaseRoot(),
+                databaseName);
+        }
+
+        var optionsA = SharedOptions(sharedProvider, "A");
+        var optionsB = SharedOptions(sharedProvider, "B");
+        var optionsC = SharedOptions(sharedProvider, "C");
 
         await using var contextA = new CatalogDbContext(optionsA);
         CatalogSequenceValueSourceRegistry.Set(contextA, new OffsetSequenceValueSource(0));
@@ -271,21 +280,31 @@ public sealed class CatalogInitializationServiceTests
         await contextB.SaveChangesAsync().ConfigureAwait(false);
         Assert.AreEqual(1_000, contextB.CatalogItems.Single().Id);
 
-        await using var contextC = new CatalogDbContext(optionsC);
-        CatalogSequenceValueSourceRegistry.Set(contextC, new OffsetSequenceValueSource(2_000));
-        await SeedPrincipalsAsync(contextC).ConfigureAwait(false);
-        contextC.CatalogItems.Add(new CatalogItem
+        var recordingSource = new RecordingSequenceValueSource();
+        var initializationService = CreateService(
+            optionsC,
+            sequenceValues: recordingSource);
+        await initializationService.InitializeAsync().ConfigureAwait(false);
+
+        await using var initializedContext = new CatalogDbContext(optionsC);
+        Assert.AreEqual(12, initializedContext.CatalogItems.Count());
+        CatalogSequenceValueSourceRegistry.Set(initializedContext, recordingSource);
+        var brandId = await initializedContext.CatalogBrands.Select(b => b.Id).FirstAsync().ConfigureAwait(false);
+        var typeId = await initializedContext.CatalogTypes.Select(t => t.Id).FirstAsync().ConfigureAwait(false);
+        initializedContext.CatalogItems.Add(new CatalogItem
         {
-            CatalogBrandId = 1,
-            CatalogTypeId = 1,
+            CatalogBrandId = brandId,
+            CatalogTypeId = typeId,
             AvailableStock = 1,
-            Description = "C",
-            Name = "C",
-            PictureFileName = "c.png",
-            Price = 7
+            Description = "runtime",
+            Name = "runtime",
+            PictureFileName = "runtime.png",
+            Price = 42
         });
-        await contextC.SaveChangesAsync().ConfigureAwait(false);
-        Assert.AreEqual(2_000, contextC.CatalogItems.Single().Id);
+        await initializedContext.SaveChangesAsync().ConfigureAwait(false);
+        var ids = await initializedContext.CatalogItems.Select(i => i.Id).ToListAsync().ConfigureAwait(false);
+        Assert.AreEqual(13, ids.Count);
+        Assert.AreEqual(ids.Count, ids.Distinct().Count());
     }
 
     private static DbContextOptions<CatalogDbContext> CreateOptions(
