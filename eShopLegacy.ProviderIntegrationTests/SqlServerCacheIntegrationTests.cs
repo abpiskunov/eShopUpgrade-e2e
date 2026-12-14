@@ -61,13 +61,13 @@ public sealed class SqlServerCacheIntegrationTests
             ConnectionString = settings.ConnectionString,
             SchemaName = settings.Schema,
             TableName = settings.Table,
-            DefaultSlidingExpiration = TimeSpan.FromSeconds(5)
+            DefaultSlidingExpiration = TimeSpan.FromSeconds(10)
         };
 
         var entryOptions = new DistributedCacheEntryOptions
         {
-            SlidingExpiration = TimeSpan.FromSeconds(5),
-            AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(6)
+            SlidingExpiration = TimeSpan.FromSeconds(10),
+            AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(4)
         };
 
         var key = $"integration:cache:{Guid.NewGuid():N}";
@@ -75,12 +75,13 @@ public sealed class SqlServerCacheIntegrationTests
         try
         {
             await cache.SetAsync(key, Encoding.UTF8.GetBytes("value"), entryOptions);
-            await Task.Delay(TimeSpan.FromSeconds(2));
+            await Task.Delay(TimeSpan.FromSeconds(1));
             await cache.RefreshAsync(key);
+            await Task.Delay(TimeSpan.FromSeconds(1));
             var refreshed = await cache.GetStringAsync(key);
             Assert.AreEqual("value", refreshed, "Entry should still be present after refresh inside sliding window.");
 
-            await Task.Delay(TimeSpan.FromSeconds(5));
+            await Task.Delay(TimeSpan.FromSeconds(3));
             var expired = await cache.GetStringAsync(key);
             Assert.IsNull(expired, "Absolute expiration should evict entries even when continuously refreshed.");
         }

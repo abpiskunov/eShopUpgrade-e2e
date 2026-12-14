@@ -122,8 +122,8 @@ namespace eShopLegacy.Shared.Tests
             var options = new LegacySqlServerCacheOptions
             {
                 ConnectionString = "Server=(local); Database=cache;",
-                DefaultSlidingExpiration = TimeSpan.FromMilliseconds(600),
-                DefaultAbsoluteExpiration = TimeSpan.FromMilliseconds(800)
+                DefaultSlidingExpiration = TimeSpan.FromSeconds(5),
+                DefaultAbsoluteExpiration = TimeSpan.FromSeconds(2)
             };
 
             var entryOptions = SqlServerCacheRegistration.CreateEntryOptions(options);
@@ -131,12 +131,13 @@ namespace eShopLegacy.Shared.Tests
             var key = $"absolute:{Guid.NewGuid():N}";
 
             await cache.SetStringAsync(key, "value", entryOptions);
-            await Task.Delay(300);
+            await Task.Delay(TimeSpan.FromMilliseconds(500));
             await cache.RefreshAsync(key);
+            await Task.Delay(TimeSpan.FromMilliseconds(200));
             var refreshed = await cache.GetStringAsync(key);
             Assert.AreEqual("value", refreshed, "Refresh inside the sliding window should keep the entry alive before absolute expiry.");
 
-            await Task.Delay(600);
+            await Task.Delay(TimeSpan.FromMilliseconds(1500));
             var expired = await cache.GetStringAsync(key);
             Assert.IsNull(expired, "Absolute expiration should evict regardless of refresh calls.");
         }

@@ -46,11 +46,14 @@ This task introduces host-neutral adapters that both the legacy ASP.NET MVC host
 **Provisioning/checks**
 
 1. Create two containers with `Private` access (`az storage container create --name eshop-documents --account-name <acct>` etc.). `AzureBlobContainer` currently builds a `BlobContainerClient(connectionString, containerName)`, so provide a storage-account connection string (Key Vault secret, App Config, etc.). Shared access keys apply to the entire storage account; to scope access per container, issue service SAS tokens restricted to that container or assign RBAC roles for each adapter.
-2. Existing UNC content can be migrated with `AzCopy`:
-   ```bash
-   azcopy copy '\\server\eshop\docs\*' 'https://<acct>.blob.core.windows.net/eshop-documents?<sas>' --recursive --flatten
+2. Existing UNC content can be migrated with `AzCopy` by enumerating files and uploading them with their basenames (AzCopy no longer supports a `--flatten` flag):
+   ```powershell
+   Get-ChildItem '\\server\eshop\docs' -File -Recurse | ForEach-Object {
+       $name = $_.Name
+       azcopy copy $_.FullName "https://<acct>.blob.core.windows.net/eshop-documents/$name?<sas>" --overwrite=ifSourceNewer
+   }
    ```
-   Run a second pass for pictures so the catalog thumbnails arrive alongside the documents. The initializer has **not** been changed to pull CSV/zip seeds from blob storage yet; uploading them now simply stages the files for future host wiring. Until that change ships, hosts must continue to place the seed files on disk when `UseCustomizationData` is enabled.
+   Run a second pass for pictures (pointing at the picture share and the `eshop-pictures` container) so the catalog thumbnails arrive alongside the documents. Identical basenames intentionally overwrite the existing blob, matching the UNC semantics. The initializer has **not** been changed to pull CSV/zip seeds from blob storage yet; uploading them now simply stages the files for future host wiring. Until that change ships, hosts must continue to place the seed files on disk when `UseCustomizationData` is enabled.
 3. Store connection strings in Key Vault or user secrets; map them to the new options classes in both hosts. Do not commit secrets.
 4. Integration tests must run against temporary containers; delete them after the run to avoid residual PII. The included MSTest project automatically deletes blobs it creates.
 
