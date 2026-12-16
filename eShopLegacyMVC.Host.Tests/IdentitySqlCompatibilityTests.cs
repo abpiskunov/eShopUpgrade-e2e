@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
@@ -79,9 +80,7 @@ public sealed class IdentitySqlCompatibilityTests
 
         Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
 
-        var storedHash = await database.GetPasswordHashByEmailAsync("coreuser@example.com");
-        Assert.IsNotNull(storedHash);
-        Assert.IsTrue(LegacyPasswordHasher.Verify(storedHash!, password), "Legacy verifier must accept the Core-generated hash.");
+        await LegacyIdentityVerifierRunner.VerifyLegacyPasswordAsync(database.ConnectionString, "coreuser@example.com", password);
     }
 
     [TestMethod]
@@ -112,6 +111,32 @@ public sealed class IdentitySqlCompatibilityTests
         Assert.AreEqual(baseline, metadata, "Schema metadata diverged after Core DML operations.");
     }
 
+    [TestMethod]
+    public async Task SchemaFixtureMatchesLegacySnapshot()
+    {
+        SkipIfUnsupported();
+        var referencePath = Path.Combine(
+            GetRepoRoot(),
+            ".github",
+            "upgrades",
+            "scenarios",
+            "dotnet-version-upgrade",
+            "by-task",
+            "tsk-01ma090x6bj388x3vdfxdr5494",
+            "identity-schema-fingerprint.txt");
+        if (!File.Exists(referencePath))
+        {
+            Assert.Inconclusive("Legacy schema fingerprint not captured.");
+        }
+
+        var reference = NormalizeLineEndings(await File.ReadAllTextAsync(referencePath));
+
+        await using var database = IdentitySqlDatabase.Create(InstanceName);
+        var actual = NormalizeLineEndings(await database.GetSchemaFingerprintAsync());
+
+        Assert.AreEqual(reference, actual, "Fixture schema diverged from captured legacy snapshot.");
+    }
+
     private static void SkipIfUnsupported()
     {
         if (!_localDbReady)
@@ -131,5 +156,15 @@ public sealed class IdentitySqlCompatibilityTests
         }));
 
         return response;
+    }
+
+    private static string NormalizeLineEndings(string value)
+    {
+        return value.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", Environment.NewLine);
+    }
+
+    private static string GetRepoRoot()
+    {
+        return Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
     }
 }

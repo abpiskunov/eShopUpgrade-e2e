@@ -38,8 +38,8 @@ internal sealed class IdentitySqlDatabase : IAsyncDisposable
         await using (var command = connection.CreateCommand())
         {
             command.CommandText = @"
-INSERT INTO [dbo].[AspNetUsers] (Id, Email, EmailConfirmed, PasswordHash, SecurityStamp, PhoneNumber, PhoneNumberConfirmed, TwoFactorEnabled, LockoutEndDateUtc, LockoutEnabled, AccessFailedCount, UserName, Discriminator)
-VALUES (@Id, @Email, 1, @PasswordHash, @SecurityStamp, NULL, 0, 0, NULL, 0, 0, @Email, 'ApplicationUser');";
+INSERT INTO [dbo].[AspNetUsers] (Id, Email, EmailConfirmed, PasswordHash, SecurityStamp, PhoneNumber, PhoneNumberConfirmed, TwoFactorEnabled, LockoutEndDateUtc, LockoutEnabled, AccessFailedCount, UserName)
+VALUES (@Id, @Email, 1, @PasswordHash, @SecurityStamp, NULL, 0, 0, NULL, 0, 0, @Email);";
             command.Parameters.AddWithValue("@Id", id);
             command.Parameters.AddWithValue("@Email", email);
             command.Parameters.AddWithValue("@PasswordHash", passwordHash);
@@ -140,7 +140,7 @@ ORDER BY t.name, ind.name, ic.key_ordinal;";
             {
                 var table = reader.GetString(0);
                 var index = reader.GetString(1);
-                var isUnique = reader.GetBoolean(2);
+                var isUnique = reader.GetBoolean(2) ? "1" : "0";
                 var column = reader.GetString(3);
                 builder.AppendLine($"INDEX|{table}|{index}|{isUnique}|{column}");
             }

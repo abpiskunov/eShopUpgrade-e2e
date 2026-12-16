@@ -22,7 +22,6 @@ CREATE TABLE [dbo].[AspNetUsers](
     [LockoutEnabled] [bit] NOT NULL DEFAULT 0,
     [AccessFailedCount] [int] NOT NULL DEFAULT 0,
     [UserName] [nvarchar](256) NOT NULL,
-    [Discriminator] [nvarchar](128) NOT NULL CONSTRAINT [DF_AspNetUsers_Discriminator] DEFAULT ('ApplicationUser'),
     CONSTRAINT [PK_dbo.AspNetUsers] PRIMARY KEY CLUSTERED ([Id] ASC)
 );
 GO
@@ -55,10 +54,12 @@ CREATE UNIQUE NONCLUSTERED INDEX [RoleNameIndex] ON [dbo].[AspNetRoles]([Name] A
 GO
 CREATE UNIQUE NONCLUSTERED INDEX [UserNameIndex] ON [dbo].[AspNetUsers]([UserName] ASC);
 GO
-CREATE NONCLUSTERED INDEX [IX_UserId_Claims] ON [dbo].[AspNetUserClaims]([UserId] ASC);
+CREATE NONCLUSTERED INDEX [IX_UserId] ON [dbo].[AspNetUserClaims]([UserId] ASC);
 GO
-CREATE NONCLUSTERED INDEX [IX_UserId_Logins] ON [dbo].[AspNetUserLogins]([UserId] ASC);
+CREATE NONCLUSTERED INDEX [IX_UserId] ON [dbo].[AspNetUserLogins]([UserId] ASC);
 GO
 CREATE NONCLUSTERED INDEX [IX_RoleId] ON [dbo].[AspNetUserRoles]([RoleId] ASC);
+GO
+CREATE NONCLUSTERED INDEX [IX_UserId] ON [dbo].[AspNetUserRoles]([UserId] ASC);
 ";
 }

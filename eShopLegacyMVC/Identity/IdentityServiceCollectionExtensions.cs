@@ -26,8 +26,6 @@ public static class IdentityServiceCollectionExtensions
             options.UseSqlServer(connectionString, sql => sql.EnableRetryOnFailure());
         });
 
-        services.AddScoped<IUserStore<ApplicationUser>, LegacyUserStore>();
-
         services.AddIdentityCore<ApplicationUser>(options =>
             {
                 options.User.RequireUniqueEmail = true;
@@ -43,6 +41,8 @@ public static class IdentityServiceCollectionExtensions
                 options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5);
                 options.Lockout.MaxFailedAccessAttempts = 5;
             })
+            .AddUserStore<LegacyUserStore>()
+            .AddClaimsPrincipalFactory<LegacyUserClaimsPrincipalFactory>()
             .AddSignInManager()
             .AddDefaultTokenProviders();
 
