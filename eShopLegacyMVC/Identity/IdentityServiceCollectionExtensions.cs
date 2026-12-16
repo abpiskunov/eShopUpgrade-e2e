@@ -74,6 +74,10 @@ public static class IdentityServiceCollectionExtensions
                 options.ReturnUrlParameter = "returnUrl";
                 options.SlidingExpiration = true;
                 options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+                options.Events = new CookieAuthenticationEvents
+                {
+                    OnValidatePrincipal = context => SecurityStampValidator.ValidatePrincipalAsync(context)
+                };
             });
 
         services.AddAuthorization();

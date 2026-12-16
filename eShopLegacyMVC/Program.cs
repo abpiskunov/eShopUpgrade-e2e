@@ -14,6 +14,9 @@ app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
 
+app.MapControllerRoute(
+    name: "default",
+    pattern: "{controller=Health}/{action=Get}/{id?}");
 app.MapControllers();
 app.MapGet("/", () => Results.Redirect("/health", permanent: false));
 

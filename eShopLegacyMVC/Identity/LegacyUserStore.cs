@@ -92,7 +92,7 @@ public sealed class LegacyUserStore :
 
         if (entity is null)
         {
-            return IdentityResult.Failed(_errorDescriber.InvalidUserId());
+            return IdentityResult.Failed(UserNotFound(user.Id));
         }
 
         UpdateEntity(entity, user);
@@ -485,6 +485,16 @@ public sealed class LegacyUserStore :
     }
 
     private static string? Normalize(string? value) => value?.ToUpperInvariant();
+
+    private static IdentityError UserNotFound(string? userId)
+    {
+        var value = string.IsNullOrWhiteSpace(userId) ? "User" : $"User '{userId}'";
+        return new IdentityError
+        {
+            Code = "UserNotFound",
+            Description = $"{value} does not exist."
+        };
+    }
 
     private void ThrowIfDisposed()
     {
