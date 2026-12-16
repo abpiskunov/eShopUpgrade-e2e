@@ -82,6 +82,25 @@ public sealed class AuthenticationFlowTests
     }
 
     [TestMethod]
+    public async Task Register_RejectsPasswordsThatViolatePolicy()
+    {
+        using var client = CreateClient();
+        var token = await AntiForgeryTokenExtractor.ExtractAsync(client, "/Account/Register");
+
+        var response = await client.PostAsync("/Account/Register", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = token,
+            ["Email"] = "policy@example.com",
+            ["Password"] = "nocaps1",
+            ["ConfirmPassword"] = "nocaps1"
+        }));
+
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+        StringAssert.Contains(body, "Passwords must have at least one uppercase");
+    }
+
+    [TestMethod]
     public async Task Login_SucceedsWithLocalReturnUrl()
     {
         await CreateUserAsync("login@example.com", "Passw0rd!");
@@ -133,6 +152,19 @@ public sealed class AuthenticationFlowTests
     }
 
     [TestMethod]
+    public async Task Login_InvalidCredentialsReturnError()
+    {
+        await CreateUserAsync("invalid@example.com", "Passw0rd!");
+
+        using var client = CreateClient();
+        var response = await PostLoginAsync(client, "invalid@example.com", "WrongPass!");
+
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+        StringAssert.Contains(body, "Invalid login attempt.");
+    }
+
+    [TestMethod]
     public async Task UserInfo_RequiresAuthentication()
     {
         using var client = CreateClient();
@@ -159,6 +191,51 @@ public sealed class AuthenticationFlowTests
         StringAssert.Contains(body, "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name");
     }
 
+    [TestMethod]
+    public async Task LogOff_RevokesAuthenticationCookie()
+    {
+        await CreateUserAsync("logoff@example.com", "Passw0rd!");
+
+        using var client = CreateClient();
+        var loginResponse = await PostLoginAsync(client, "logoff@example.com", "Passw0rd!");
+        Assert.AreEqual(HttpStatusCode.Redirect, loginResponse.StatusCode);
+
+        var token = await AntiForgeryTokenExtractor.ExtractAsync(client, "/Account/Login");
+        var logoffResponse = await client.PostAsync("/Account/LogOff", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = token
+        }));
+
+        Assert.AreEqual(HttpStatusCode.Redirect, logoffResponse.StatusCode);
+        Assert.AreEqual("/Catalog/Index", GetLocationPath(logoffResponse.Headers.Location), true, CultureInfo.InvariantCulture);
+
+        var subsequent = await client.GetAsync("/UserInfo/Index");
+        Assert.AreEqual(HttpStatusCode.Redirect, subsequent.StatusCode);
+        Assert.AreEqual("/Account/Login?returnUrl=%2FUserInfo%2FIndex", GetLocationPath(subsequent.Headers.Location), true, CultureInfo.InvariantCulture);
+    }
+
+    [TestMethod]
+    public async Task SecurityStampChange_RejectsExistingCookie()
+    {
+        await CreateUserAsync("stamp@example.com", "Passw0rd!");
+
+        using var client = CreateClient();
+        var loginResponse = await PostLoginAsync(client, "stamp@example.com", "Passw0rd!");
+        Assert.AreEqual(HttpStatusCode.Redirect, loginResponse.StatusCode);
+
+        using (var scope = _factory!.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = await userManager.FindByEmailAsync("stamp@example.com");
+            Assert.IsNotNull(user);
+            await userManager.UpdateSecurityStampAsync(user!);
+        }
+
+        var response = await client.GetAsync("/UserInfo/Index");
+        Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.AreEqual("/Account/Login?returnUrl=%2FUserInfo%2FIndex", GetLocationPath(response.Headers.Location), true, CultureInfo.InvariantCulture);
+    }
+
     private static HttpClient CreateClient(bool allowRedirect = false)
     {
         var options = new WebApplicationFactoryClientOptions
@@ -183,7 +260,7 @@ public sealed class AuthenticationFlowTests
         await context.SaveChangesAsync();
     }
 
-    private static async Task CreateUserAsync(string email, string password, bool lockedOut = false)
+    private static async Task<ApplicationUser> CreateUserAsync(string email, string password, bool lockedOut = false)
     {
         using var scope = _factory!.Services.CreateScope();
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
@@ -202,6 +279,8 @@ public sealed class AuthenticationFlowTests
             await userManager.SetLockoutEnabledAsync(user, true);
             await userManager.SetLockoutEndDateAsync(user, DateTimeOffset.UtcNow.AddMinutes(5));
         }
+
+        return user;
     }
 
     private static async Task<HttpResponseMessage> PostLoginAsync(HttpClient client, string email, string password, string? returnUrl = null, bool rememberMe = false)

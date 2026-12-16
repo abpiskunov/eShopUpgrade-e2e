@@ -1,6 +1,8 @@
+using System;
 using System.Linq;
 using eShopLegacyMVC.Identity;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -32,6 +34,11 @@ internal sealed class HostApplicationFactory : WebApplicationFactory<Program>
                 var optionsBuilder = new DbContextOptionsBuilder<LegacyIdentityDbContext>();
                 optionsBuilder.UseSqlite(connection);
                 return new LegacyIdentityDbContext(optionsBuilder.Options);
+            });
+
+            services.PostConfigure<SecurityStampValidatorOptions>(options =>
+            {
+                options.ValidationInterval = TimeSpan.Zero;
             });
 
             using var scope = services.BuildServiceProvider().CreateScope();

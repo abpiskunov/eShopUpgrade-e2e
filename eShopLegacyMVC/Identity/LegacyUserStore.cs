@@ -12,7 +12,8 @@ public sealed class LegacyUserStore :
     IUserLockoutStore<ApplicationUser>,
     IUserTwoFactorStore<ApplicationUser>,
     IUserPhoneNumberStore<ApplicationUser>,
-    IUserClaimStore<ApplicationUser>
+    IUserClaimStore<ApplicationUser>,
+    IUserRoleStore<ApplicationUser>
 {
     private readonly LegacyIdentityDbContext _context;
     private readonly IdentityErrorDescriber _errorDescriber;
@@ -446,6 +447,127 @@ public sealed class LegacyUserStore :
         return users;
     }
 
+    public async Task AddToRoleAsync(ApplicationUser user, string roleName, CancellationToken cancellationToken)
+    {
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(user);
+        ArgumentException.ThrowIfNullOrWhiteSpace(roleName);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var role = await FindRoleByNameAsync(roleName, cancellationToken).ConfigureAwait(false);
+        if (role is null)
+        {
+            throw new InvalidOperationException($"Role '{roleName}' does not exist.");
+        }
+
+        var exists = await _context.UserRoles
+            .AnyAsync(ur => ur.UserId == user.Id && ur.RoleId == role.Id, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (exists)
+        {
+            return;
+        }
+
+        _context.UserRoles.Add(new LegacyIdentityUserRole
+        {
+            UserId = user.Id ?? throw new InvalidOperationException("User identifier is required."),
+            RoleId = role.Id
+        });
+
+        await _context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task RemoveFromRoleAsync(ApplicationUser user, string roleName, CancellationToken cancellationToken)
+    {
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(user);
+        ArgumentException.ThrowIfNullOrWhiteSpace(roleName);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var role = await FindRoleByNameAsync(roleName, cancellationToken).ConfigureAwait(false);
+        if (role is null)
+        {
+            return;
+        }
+
+        var assignments = await _context.UserRoles
+            .Where(ur => ur.UserId == user.Id && ur.RoleId == role.Id)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (assignments.Count == 0)
+        {
+            return;
+        }
+
+        _context.UserRoles.RemoveRange(assignments);
+        await _context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IList<string>> GetRolesAsync(ApplicationUser user, CancellationToken cancellationToken)
+    {
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(user);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var roles = await _context.UserRoles.AsNoTracking()
+            .Where(ur => ur.UserId == user.Id)
+            .Join(_context.Roles.AsNoTracking(),
+                ur => ur.RoleId,
+                role => role.Id,
+                (_, role) => role.Name)
+            .Where(name => name != null)
+            .Select(name => name!)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return roles;
+    }
+
+    public async Task<bool> IsInRoleAsync(ApplicationUser user, string roleName, CancellationToken cancellationToken)
+    {
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(user);
+        ArgumentException.ThrowIfNullOrWhiteSpace(roleName);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var role = await FindRoleByNameAsync(roleName, cancellationToken).ConfigureAwait(false);
+        if (role is null)
+        {
+            return false;
+        }
+
+        return await _context.UserRoles.AsNoTracking()
+            .AnyAsync(ur => ur.UserId == user.Id && ur.RoleId == role.Id, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public async Task<IList<ApplicationUser>> GetUsersInRoleAsync(string roleName, CancellationToken cancellationToken)
+    {
+        ThrowIfDisposed();
+        ArgumentException.ThrowIfNullOrWhiteSpace(roleName);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var role = await FindRoleByNameAsync(roleName, cancellationToken).ConfigureAwait(false);
+        if (role is null)
+        {
+            return Array.Empty<ApplicationUser>();
+        }
+
+        var users = await _context.UserRoles.AsNoTracking()
+            .Where(ur => ur.RoleId == role.Id)
+            .Join(_context.Users.AsNoTracking(),
+                ur => ur.UserId,
+                user => user.Id,
+                (_, user) => user)
+            .Select(user => ToModel(user))
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return users;
+    }
+
     private static ApplicationUser ToModel(LegacyIdentityUser entity)
     {
         return new ApplicationUser
@@ -485,6 +607,13 @@ public sealed class LegacyUserStore :
     }
 
     private static string? Normalize(string? value) => value?.ToUpperInvariant();
+
+    private Task<LegacyIdentityRole?> FindRoleByNameAsync(string roleName, CancellationToken cancellationToken)
+    {
+        var normalizedRoleName = Normalize(roleName);
+        return _context.Roles
+            .FirstOrDefaultAsync(role => role.Name != null && role.Name.ToUpper() == normalizedRoleName, cancellationToken);
+    }
 
     private static IdentityError UserNotFound(string? userId)
     {

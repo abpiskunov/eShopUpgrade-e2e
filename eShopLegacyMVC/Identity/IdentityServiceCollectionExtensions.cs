@@ -78,7 +78,10 @@ public static class IdentityServiceCollectionExtensions
                 {
                     OnValidatePrincipal = context => SecurityStampValidator.ValidatePrincipalAsync(context)
                 };
-            });
+            })
+            .AddCookie(IdentityConstants.ExternalScheme)
+            .AddCookie(IdentityConstants.TwoFactorUserIdScheme)
+            .AddCookie(IdentityConstants.TwoFactorRememberMeScheme);
 
         services.AddAuthorization();
 
