@@ -3,8 +3,8 @@ using System.IO;
 using eShopLegacyMVC.Controllers;
 using eShopLegacyMVC.Session;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -35,8 +35,7 @@ internal sealed class SessionHostApplicationFactory : WebApplicationFactory<Prog
         builder.ConfigureServices(services =>
         {
             services.AddControllersWithViews()
-                    .AddApplicationPart(typeof(AspNetSessionController).Assembly)
-                    .SetCompatibilityVersion(CompatibilityVersion.Latest);
+                    .AddApplicationPart(typeof(AspNetSessionController).Assembly);
 
             services.AddSqlServerSessionModule(options =>
             {
@@ -52,6 +51,7 @@ internal sealed class SessionHostApplicationFactory : WebApplicationFactory<Prog
             });
 
             services.AddDataProtection()
+                    .SetApplicationName("eShopLegacyMVC.SessionTests")
                     .PersistKeysToFileSystem(new DirectoryInfo(_keyRingDirectory));
 
             services.AddAntiforgery(options =>

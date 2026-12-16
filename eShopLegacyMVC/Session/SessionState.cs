@@ -1,3 +1,4 @@
+#nullable enable
 using eShopLegacy.Models;
 
 namespace eShopLegacyMVC.Session;

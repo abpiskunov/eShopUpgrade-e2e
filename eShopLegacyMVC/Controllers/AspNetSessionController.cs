@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using eShopLegacy.Models;
 using eShopLegacyMVC.Session;
@@ -15,6 +16,8 @@ public sealed class AspNetSessionController : Controller
     }
 
     [HttpGet("aspnet-session")]
+    [HttpGet("AspNetSession")]
+    [HttpGet("AspNetSession/Index")]
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
     {
         var state = await _sessionStateManager.LoadAsync(HttpContext.Session, cancellationToken);
@@ -23,6 +26,8 @@ public sealed class AspNetSessionController : Controller
     }
 
     [HttpPost("aspnet-session")]
+    [HttpPost("AspNetSession")]
+    [HttpPost("AspNetSession/Index")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Index([Bind(Prefix = "DemoItem")] SessionDemoModel? demoItem, CancellationToken cancellationToken)
     {

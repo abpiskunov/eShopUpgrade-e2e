@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Text.Json;
 using eShopLegacy.Models;
@@ -54,7 +55,8 @@ internal sealed class SessionStateManager : ISessionStateManager
         var resolvedSession = EnsureSessionAvailable(session);
         await resolvedSession.LoadAsync(cancellationToken).ConfigureAwait(false);
 
-        var payload = JsonSerializer.SerializeToUtf8Bytes(demoItem ?? new SessionDemoModel(), SerializerOptions);
+        ArgumentNullException.ThrowIfNull(demoItem);
+        var payload = JsonSerializer.SerializeToUtf8Bytes(demoItem, SerializerOptions);
         resolvedSession.Set(SessionKeys.DemoItem, payload);
 
         await resolvedSession.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -72,6 +74,7 @@ internal sealed class SessionStateManager : ISessionStateManager
 
         if (value is null)
         {
+            _logger.LogError("The session entry '{Key}' contains null instead of a demo item.", SessionKeys.DemoItem);
             throw new InvalidOperationException("Session entry 'SessionDemoItem' is corrupted.");
         }
 

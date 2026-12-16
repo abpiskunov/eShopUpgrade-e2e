@@ -1,35 +1,39 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
-using System.Text;
 using System.Threading.Tasks;
 using eShopLegacyMVC.Session;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Data.SqlClient;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace eShopLegacyMVC.Host.Tests.Session;
 
 [TestClass]
+[DoNotParallelize]
 public sealed class SqlServerSessionTests
 {
     private const string SchemaName = "dbo";
     private const string TableName = "CacheData";
+    private const string CacheWriteFailureTriggerName = "trg_EshopSessionCacheWriteFailure";
 
     private static SessionTestDirectories? _directories;
     private static SqlServerTestDatabase? _database;
     private static SessionCacheInspector? _cacheInspector;
     private static SqlServerSessionOptions? _baseOptions;
 
+    public TestContext TestContext { get; set; } = null!;
+
     [ClassInitialize]
     public static async Task ClassInitialize(TestContext _)
     {
-        _directories = new SessionTestDirectories();
         _database = new SqlServerTestDatabase();
         await _database.InitializeAsync();
+        _directories = new SessionTestDirectories();
 
         var tableManager = new SqlServerCacheTableManager();
         await tableManager.CreateAsync(_database.ConnectionString, SchemaName, TableName);
@@ -114,10 +118,8 @@ public sealed class SqlServerSessionTests
         foreach (var row in rows)
         {
             Assert.IsTrue(row.ExpiresAtTime > DateTimeOffset.UtcNow);
-            if (row.SlidingExpiration is TimeSpan sliding)
-            {
-                Assert.AreEqual(options.IdleTimeout, sliding);
-            }
+            Assert.AreEqual(options.IdleTimeout, row.SlidingExpiration);
+            TestContext.WriteLine($"Active SQL row: {row.Id}; expires={row.ExpiresAtTime:O}; sliding={row.SlidingExpiration}");
         }
     }
 
@@ -156,14 +158,15 @@ public sealed class SqlServerSessionTests
         using var client = CreateSessionClient(factory, options);
 
         await client.GetSessionPageAsync();
-        var updated = await client.SetDemoItemAsync("42", "forty-two");
+        const string text = "quotes \" <tag> & non-ASCII \u00e9";
+        var updated = await client.SetDemoItemAsync("42", text);
 
         Assert.AreEqual("42", updated.DemoInt);
-        Assert.AreEqual("forty-two", updated.DemoString);
+        Assert.AreEqual(text, updated.DemoString);
 
         var reload = await client.GetSessionPageAsync();
         Assert.AreEqual("42", reload.DemoInt);
-        Assert.AreEqual("forty-two", reload.DemoString);
+        Assert.AreEqual(text, reload.DemoString);
     }
 
     [TestMethod]
@@ -196,20 +199,50 @@ public sealed class SqlServerSessionTests
     [TestMethod]
     public async Task Session_ExpirationIssuesNewMetadata()
     {
-        var options = CloneSessionOptions(o => o.IdleTimeout = TimeSpan.FromSeconds(5));
+        var options = CloneSessionOptions(o =>
+        {
+            o.IdleTimeout = TimeSpan.FromSeconds(5);
+            o.Cache.ExpiredItemsDeletionInterval = TimeSpan.FromHours(1);
+        });
         using var factory = CreateFactory(options, "node-expiration");
         using var client = CreateSessionClient(factory, options);
 
         var first = await client.GetSessionPageAsync();
+        await client.SetDemoItemAsync("8", "expires");
         var firstStart = DateTimeOffset.Parse(first.SessionStart, CultureInfo.InvariantCulture);
+        var initialRows = await _cacheInspector!.GetRowsAsync();
+        Assert.IsTrue(initialRows.Count > 0);
+        var initialRow = initialRows.Single();
+        Assert.AreEqual(options.IdleTimeout, initialRow.SlidingExpiration);
 
         await Task.Delay(TimeSpan.FromSeconds(7));
+
+        var expiredRow = (await _cacheInspector.GetRowsAsync()).Single(row => row.Id == initialRow.Id);
+        Assert.IsTrue(expiredRow.ExpiresAtTime <= DateTimeOffset.UtcNow, "SQL row must reach expiry before the next request.");
+        TestContext.WriteLine($"Expired SQL row: {expiredRow.Id}; expires={expiredRow.ExpiresAtTime:O}");
 
         var second = await client.GetSessionPageAsync();
         var secondStart = DateTimeOffset.Parse(second.SessionStart, CultureInfo.InvariantCulture);
 
         Assert.IsTrue(secondStart > firstStart);
         Assert.AreEqual("node-expiration", second.MachineName);
+        Assert.AreEqual(string.Empty, second.DemoInt);
+        Assert.AreEqual(string.Empty, second.DemoString);
+
+        var rowsAfterRenewal = await _cacheInspector.GetRowsAsync();
+        var now = DateTimeOffset.UtcNow;
+        var activeRow = rowsAfterRenewal.FirstOrDefault(row => row.ExpiresAtTime > now);
+        Assert.IsNotNull(activeRow, "Active cache row not found after renewal.");
+        Assert.IsNotNull(activeRow!.SlidingExpiration);
+        Assert.AreEqual(options.IdleTimeout, activeRow.SlidingExpiration);
+        Assert.IsTrue(activeRow.ExpiresAtTime > initialRow.ExpiresAtTime);
+        TestContext.WriteLine($"Renewed SQL row: {activeRow.Id}; expires={activeRow.ExpiresAtTime:O}; sliding={activeRow.SlidingExpiration}");
+
+        var originalRow = rowsAfterRenewal.FirstOrDefault(row => row.Id == initialRow.Id);
+        if (originalRow is not null && originalRow.Id != activeRow.Id)
+        {
+            Assert.IsTrue(originalRow.ExpiresAtTime <= now, "Expired cache row should not remain active.");
+        }
     }
 
     [TestMethod]
@@ -221,15 +254,26 @@ public sealed class SqlServerSessionTests
 
         await client.GetSessionPageAsync();
 
-        await _database!.StopAsync();
+        await EnableCacheWriteFailureTriggerAsync();
         try
         {
-            await Assert.ThrowsExceptionAsync<HttpRequestException>(() => client.SetDemoItemAsync("15", "failure"));
+            // SQL loads refresh expiry, but only a payload write is rejected by the trigger.
+            var loaded = await client.GetSessionPageAsync();
+            Assert.AreEqual("node-failure", loaded.MachineName);
+            var exception = await Assert.ThrowsExceptionAsync<SqlException>(() => client.SetDemoItemAsync("15", "failure"));
+            StringAssert.Contains(exception.Message, "Simulated cache persistence failure.");
+            StringAssert.Contains(exception.StackTrace!, "SaveDemoItemAsync");
         }
         finally
         {
-            await _database.StartAsync();
+            await DisableCacheWriteFailureTriggerAsync();
         }
+
+        var rows = await _cacheInspector!.GetRowsAsync();
+        Assert.IsTrue(rows.Any(row => row.ExpiresAtTime > DateTimeOffset.UtcNow), "Cache rows should remain queryable after failure.");
+        var unchanged = await client.GetSessionPageAsync();
+        Assert.AreEqual(string.Empty, unchanged.DemoInt);
+        Assert.AreEqual(string.Empty, unchanged.DemoString);
     }
 
     [TestMethod]
@@ -253,31 +297,28 @@ public sealed class SqlServerSessionTests
     }
 
     [TestMethod]
-    public async Task SessionStateManager_ThrowsWhenStoredValueCorrupted()
+    public async Task Session_LoadOutageSurfacesError()
     {
-        var session = new InMemorySession();
-        session.SetRaw("SessionDemoItem", Encoding.UTF8.GetBytes("{ invalid json"));
-
-        var manager = new SessionStateManager(
-            NullLogger<SessionStateManager>.Instance,
-            new TestMachineNameProvider("test-node"),
-            TimeProvider.System);
-
-        await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => manager.LoadAsync(session, default));
+        var options = CloneSessionOptions(o => o.Cache.TableName = "UnavailableSessionCache");
+        using var factory = CreateFactory(options, "node-outage");
+        using var client = CreateSessionClient(factory, options);
+        var exception = await Assert.ThrowsExceptionAsync<SqlException>(() => client.GetSessionPageAsync());
+        StringAssert.Contains(exception.Message, "UnavailableSessionCache");
     }
 
     [TestMethod]
-    public async Task SessionStateManager_ThrowsWhenMetadataCorrupted()
+    public async Task Session_InvalidPostReturnsViewWithoutChangingStoredItem()
     {
-        var session = new InMemorySession();
-        session.SetRaw("SessionMetadata", Encoding.UTF8.GetBytes("{}"));
-
-        var manager = new SessionStateManager(
-            NullLogger<SessionStateManager>.Instance,
-            new TestMachineNameProvider("test-node"),
-            TimeProvider.System);
-
-        await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => manager.EnsureMetadataAsync(session, default));
+        var options = CloneSessionOptions();
+        using var factory = CreateFactory(options, "node-validation");
+        using var client = CreateSessionClient(factory, options);
+        await client.GetSessionPageAsync();
+        await client.SetDemoItemAsync("4", "unchanged");
+        var invalid = await client.SetDemoItemAsync("not-a-number", "invalid");
+        StringAssert.Contains(invalid.Html, "not-a-number");
+        var persisted = await client.GetSessionPageAsync();
+        Assert.AreEqual("4", persisted.DemoInt);
+        Assert.AreEqual("unchanged", persisted.DemoString);
     }
 
     private static SqlServerSessionOptions CloneSessionOptions(Action<SqlServerSessionOptions>? configure = null)
@@ -315,19 +356,37 @@ public sealed class SqlServerSessionTests
     {
         var httpClient = factory.CreateClient(new WebApplicationFactoryClientOptions
         {
-            AllowAutoRedirect = false
+            AllowAutoRedirect = false,
+            HandleCookies = false
         });
 
         var tokens = existingTokens ?? new SessionTokens(options.CookieName, SessionHostApplicationFactory.GetAntiforgeryCookieName());
         return new SessionTestClient(httpClient, tokens);
     }
 
-    private sealed class TestMachineNameProvider : IMachineNameProvider
+    private static Task EnableCacheWriteFailureTriggerAsync()
     {
-        private readonly string _value;
-
-        public TestMachineNameProvider(string value) => _value = value;
-
-        public string GetMachineName() => _value;
+        return _database!.ExecuteAsync($"""
+            CREATE OR ALTER TRIGGER [{SchemaName}].[{CacheWriteFailureTriggerName}]
+            ON [{SchemaName}].[{TableName}]
+            AFTER INSERT, UPDATE
+            AS
+            BEGIN
+                IF UPDATE([Value])
+                BEGIN
+                    RAISERROR('Simulated cache persistence failure.', 16, 1);
+                    ROLLBACK TRANSACTION;
+                END
+            END
+            """);
     }
+
+    private static Task DisableCacheWriteFailureTriggerAsync()
+    {
+        return _database!.ExecuteAsync($"""
+            IF OBJECT_ID(N'[{SchemaName}].[{CacheWriteFailureTriggerName}]', 'TR') IS NOT NULL
+                DROP TRIGGER [{SchemaName}].[{CacheWriteFailureTriggerName}];
+            """);
+    }
+
 }

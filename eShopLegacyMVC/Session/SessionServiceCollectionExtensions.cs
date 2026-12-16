@@ -1,9 +1,7 @@
 using System;
 using eShopLegacy.Utilities.Caching;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Options;
 
 namespace eShopLegacyMVC.Session;
 
@@ -17,8 +15,16 @@ public static class SessionServiceCollectionExtensions
         var configured = new SqlServerSessionOptions();
         configure(configured);
 
-        configured.Cache.Validate();
+        if (configured.IdleTimeout <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(configure), "Session idle timeout must be positive.");
+        }
+        if (string.IsNullOrWhiteSpace(configured.CookieName))
+        {
+            throw new ArgumentException("Session cookie name is required.", nameof(configure));
+        }
         configured.Cache.DefaultSlidingExpiration = configured.IdleTimeout;
+        configured.Cache.Validate();
 
         services.AddHttpContextAccessor();
         services.AddOptions<SqlServerSessionOptions>().Configure(options =>

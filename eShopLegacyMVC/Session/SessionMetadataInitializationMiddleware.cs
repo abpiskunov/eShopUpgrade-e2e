@@ -22,10 +22,9 @@ internal sealed class SessionMetadataInitializationMiddleware
         }
 
         var feature = context.Features.Get<ISessionFeature>();
-        if (feature?.Session is { } session)
-        {
-            await sessionStateManager.EnsureMetadataAsync(session, context.RequestAborted).ConfigureAwait(false);
-        }
+        var session = feature?.Session ?? throw new InvalidOperationException(
+            "Session state is not enabled. Call UseSession before UseSessionMetadataInitialization.");
+        await sessionStateManager.EnsureMetadataAsync(session, context.RequestAborted).ConfigureAwait(false);
 
         await _next(context).ConfigureAwait(false);
     }

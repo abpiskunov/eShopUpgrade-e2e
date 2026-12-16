@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Text.RegularExpressions;
 
 namespace eShopLegacyMVC.Host.Tests.Session;
@@ -28,7 +29,7 @@ internal sealed class SessionPageSnapshot
     {
         var regex = new Regex($@"{attribute}=""(?<value>[^""]*)""", RegexOptions.IgnoreCase);
         var match = regex.Match(Html);
-        return match.Success ? match.Groups["value"].Value : string.Empty;
+        return match.Success ? WebUtility.HtmlDecode(match.Groups["value"].Value) : string.Empty;
     }
 
     private static IReadOnlyDictionary<string, string> ParseHiddenFields(string html)
@@ -39,7 +40,7 @@ internal sealed class SessionPageSnapshot
             var valueMatch = ValueRegex.Match(match.Value);
             if (valueMatch.Success)
             {
-                fields[valueMatch.Groups["name"].Value] = valueMatch.Groups["value"].Value;
+                fields[valueMatch.Groups["name"].Value] = WebUtility.HtmlDecode(valueMatch.Groups["value"].Value);
             }
         }
 

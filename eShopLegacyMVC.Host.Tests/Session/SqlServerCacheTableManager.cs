@@ -20,25 +20,29 @@ internal sealed class SqlServerCacheTableManager
             throw new ArgumentNullException(nameof(connectionString));
         }
 
-        var arguments = $"sql-cache create \"{connectionString}\" {schemaName} {tableName}";
         var startInfo = new ProcessStartInfo
         {
             FileName = _dotnetPath,
-            Arguments = arguments,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true
         };
+        startInfo.ArgumentList.Add("sql-cache");
+        startInfo.ArgumentList.Add("create");
+        startInfo.ArgumentList.Add(connectionString);
+        startInfo.ArgumentList.Add(schemaName);
+        startInfo.ArgumentList.Add(tableName);
 
         using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Failed to start dotnet sql-cache.");
-        var stderr = await process.StandardError.ReadToEndAsync().ConfigureAwait(false);
-        var stdout = await process.StandardOutput.ReadToEndAsync().ConfigureAwait(false);
+        var stderr = process.StandardError.ReadToEndAsync();
+        var stdout = process.StandardOutput.ReadToEndAsync();
         await process.WaitForExitAsync().ConfigureAwait(false);
+        await Task.WhenAll(stderr, stdout).ConfigureAwait(false);
 
         if (process.ExitCode != 0)
         {
-            throw new InvalidOperationException($"dotnet sql-cache failed:\nSTDOUT: {stdout}\nSTDERR: {stderr}");
+            throw new InvalidOperationException($"dotnet sql-cache failed:\nSTDOUT: {stdout.Result}\nSTDERR: {stderr.Result}");
         }
     }
 }

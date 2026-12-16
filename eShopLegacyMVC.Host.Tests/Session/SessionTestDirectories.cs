@@ -7,7 +7,7 @@ internal sealed class SessionTestDirectories : IDisposable
 {
     public SessionTestDirectories()
     {
-        Root = Path.Combine(Path.GetTempPath(), "eshop-session-tests", Guid.NewGuid().ToString("N"));
+        Root = Path.Combine(AppContext.BaseDirectory, "eshop-session-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Root);
         KeyRingPath = Path.Combine(Root, "keyring");
         Directory.CreateDirectory(KeyRingPath);
@@ -21,14 +21,7 @@ internal sealed class SessionTestDirectories : IDisposable
     {
         if (Directory.Exists(Root))
         {
-            try
-            {
-                Directory.Delete(Root, recursive: true);
-            }
-            catch
-            {
-                // Ignore best-effort cleanup failures.
-            }
+            Directory.Delete(Root, recursive: true);
         }
     }
 }
