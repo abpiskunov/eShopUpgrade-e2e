@@ -15,11 +15,13 @@ public sealed class LegacyUserStore :
     IUserClaimStore<ApplicationUser>
 {
     private readonly LegacyIdentityDbContext _context;
+    private readonly IdentityErrorDescriber _errorDescriber;
     private bool _disposed;
 
-    public LegacyUserStore(LegacyIdentityDbContext context)
+    public LegacyUserStore(LegacyIdentityDbContext context, IdentityErrorDescriber? errorDescriber = null)
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
+        _errorDescriber = errorDescriber ?? new IdentityErrorDescriber();
     }
 
     public void Dispose()
@@ -36,11 +38,7 @@ public sealed class LegacyUserStore :
         var userName = user.UserName ?? user.Email;
         if (string.IsNullOrWhiteSpace(userName))
         {
-            return IdentityResult.Failed(new IdentityError
-            {
-                Code = nameof(IdentityErrorDescriber.InvalidUserName),
-                Description = "A username or email is required."
-            });
+            return IdentityResult.Failed(_errorDescriber.InvalidUserName(userName ?? string.Empty));
         }
 
         var normalizedEmail = Normalize(user.Email);
@@ -52,11 +50,7 @@ public sealed class LegacyUserStore :
                 .ConfigureAwait(false);
             if (duplicateEmail)
             {
-                return IdentityResult.Failed(new IdentityError
-                {
-                    Code = nameof(IdentityErrorDescriber.DuplicateEmail),
-                    Description = $"Email '{user.Email}' is already taken."
-                });
+                return IdentityResult.Failed(_errorDescriber.DuplicateEmail(user.Email!));
             }
         }
 
@@ -67,11 +61,7 @@ public sealed class LegacyUserStore :
             .ConfigureAwait(false);
         if (duplicateUserName)
         {
-            return IdentityResult.Failed(new IdentityError
-            {
-                Code = nameof(IdentityErrorDescriber.DuplicateUserName),
-                Description = $"Username '{userName}' is already taken."
-            });
+            return IdentityResult.Failed(_errorDescriber.DuplicateUserName(userName));
         }
 
         user.Id ??= Guid.NewGuid().ToString();
@@ -102,11 +92,7 @@ public sealed class LegacyUserStore :
 
         if (entity is null)
         {
-            return IdentityResult.Failed(new IdentityError
-            {
-                Code = nameof(IdentityErrorDescriber.InvalidUserId),
-                Description = $"User '{user.Id}' was not found."
-            });
+            return IdentityResult.Failed(_errorDescriber.InvalidUserId());
         }
 
         UpdateEntity(entity, user);
@@ -453,7 +439,7 @@ public sealed class LegacyUserStore :
                 c => c.UserId,
                 u => u.Id,
                 (_, u) => u)
-            .Select(ToModel)
+            .Select(u => ToModel(u))
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
