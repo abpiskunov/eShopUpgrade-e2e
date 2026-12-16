@@ -1,0 +1,92 @@
+using System;
+using System.Text.Json;
+using eShopLegacy.Models;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
+
+namespace eShopLegacyMVC.Session;
+
+internal sealed class SessionStateManager : ISessionStateManager
+{
+    private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+    };
+
+    private readonly ILogger<SessionStateManager> _logger;
+    private readonly IMachineNameProvider _machineNameProvider;
+    private readonly TimeProvider _timeProvider;
+
+    public SessionStateManager(ILogger<SessionStateManager> logger, IMachineNameProvider machineNameProvider, TimeProvider timeProvider)
+    {
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _machineNameProvider = machineNameProvider ?? throw new ArgumentNullException(nameof(machineNameProvider));
+        _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+    }
+
+    public async Task<SessionState> LoadAsync(ISession session, CancellationToken cancellationToken)
+    {
+        var metadata = await EnsureMetadataAsync(session, cancellationToken).ConfigureAwait(false);
+        var demoItem = await ReadDemoItemAsync(session, cancellationToken).ConfigureAwait(false);
+        return new SessionState(metadata, demoItem);
+    }
+
+    public async Task<SessionMetadata> EnsureMetadataAsync(ISession session, CancellationToken cancellationToken)
+    {
+        var resolvedSession = EnsureSessionAvailable(session);
+        await resolvedSession.LoadAsync(cancellationToken).ConfigureAwait(false);
+
+        var existing = Read<SessionMetadata>(resolvedSession, SessionKeys.Metadata);
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        var newMetadata = new SessionMetadata(_machineNameProvider.GetMachineName(), _timeProvider.GetUtcNow());
+        resolvedSession.Set(SessionKeys.Metadata, JsonSerializer.SerializeToUtf8Bytes(newMetadata, SerializerOptions));
+        await resolvedSession.CommitAsync(cancellationToken).ConfigureAwait(false);
+
+        return newMetadata;
+    }
+
+    public async Task SaveDemoItemAsync(ISession session, SessionDemoModel demoItem, CancellationToken cancellationToken)
+    {
+        var resolvedSession = EnsureSessionAvailable(session);
+        await resolvedSession.LoadAsync(cancellationToken).ConfigureAwait(false);
+
+        var payload = JsonSerializer.SerializeToUtf8Bytes(demoItem ?? new SessionDemoModel(), SerializerOptions);
+        resolvedSession.Set(SessionKeys.DemoItem, payload);
+
+        await resolvedSession.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<SessionDemoModel?> ReadDemoItemAsync(ISession session, CancellationToken cancellationToken)
+    {
+        var resolvedSession = EnsureSessionAvailable(session);
+        await resolvedSession.LoadAsync(cancellationToken).ConfigureAwait(false);
+        return Read<SessionDemoModel>(resolvedSession, SessionKeys.DemoItem);
+    }
+
+    private static ISession EnsureSessionAvailable(ISession? session)
+    {
+        return session ?? throw new InvalidOperationException("Session state is not enabled for this request.");
+    }
+
+    private T? Read<T>(ISession session, string key)
+    {
+        if (!session.TryGetValue(key, out var buffer))
+        {
+            return default;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<T>(buffer, SerializerOptions);
+        }
+        catch (JsonException exception)
+        {
+            _logger.LogError(exception, "The session entry '{Key}' is corrupted and cannot be parsed.", key);
+            throw new InvalidOperationException($"Session entry '{key}' is corrupted.", exception);
+        }
+    }
+}
