@@ -1,13 +1,15 @@
 using System;
+using System.Collections.Generic;
 using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Text;
 using System.Threading.Tasks;
 
 namespace eShopLegacyMVC.Host.Tests.Session;
 
 internal sealed class SessionTestClient : IDisposable
 {
+    private const string SessionEndpoint = "/aspnet-session";
+
     private readonly HttpClient _client;
     private readonly SessionTokens _tokens;
 
@@ -21,7 +23,7 @@ internal sealed class SessionTestClient : IDisposable
 
     public async Task<SessionPageSnapshot> GetSessionPageAsync()
     {
-        var request = new HttpRequestMessage(HttpMethod.Get, "/AspNetSession");
+        var request = new HttpRequestMessage(HttpMethod.Get, SessionEndpoint);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/html"));
         ApplyCookies(request);
 
@@ -39,17 +41,23 @@ internal sealed class SessionTestClient : IDisposable
         return snapshot;
     }
 
-    public async Task<SessionPageSnapshot> SetDemoItemAsync(string value)
+    public async Task<SessionPageSnapshot> SetDemoItemAsync(string? intValue, string? stringValue)
     {
-        var formContent = new StringBuilder();
-        formContent.Append("__RequestVerificationToken=");
-        formContent.Append(Uri.EscapeDataString(_tokens.AntiforgeryField ?? string.Empty));
-        formContent.Append("&DemoItem=");
-        formContent.Append(Uri.EscapeDataString(value));
-
-        var request = new HttpRequestMessage(HttpMethod.Post, "/AspNetSession")
+        if (string.IsNullOrEmpty(_tokens.AntiforgeryField))
         {
-            Content = new StringContent(formContent.ToString(), Encoding.UTF8, "application/x-www-form-urlencoded")
+            throw new InvalidOperationException("An antiforgery token must be acquired via GetSessionPageAsync before posting.");
+        }
+
+        var content = new FormUrlEncodedContent(new[]
+        {
+            new KeyValuePair<string, string>("__RequestVerificationToken", _tokens.AntiforgeryField!),
+            new KeyValuePair<string, string>("DemoItem.IntSessionItem", intValue ?? string.Empty),
+            new KeyValuePair<string, string>("DemoItem.StringSessionItem", stringValue ?? string.Empty),
+        });
+
+        var request = new HttpRequestMessage(HttpMethod.Post, SessionEndpoint)
+        {
+            Content = content
         };
 
         ApplyCookies(request);

@@ -36,10 +36,10 @@ internal sealed class SessionStateManager : ISessionStateManager
         var resolvedSession = EnsureSessionAvailable(session);
         await resolvedSession.LoadAsync(cancellationToken).ConfigureAwait(false);
 
-        var existing = Read<SessionMetadata>(resolvedSession, SessionKeys.Metadata);
-        if (existing is not null)
+        var (existing, hasEntry) = ReadEntry<SessionMetadata>(resolvedSession, SessionKeys.Metadata);
+        if (hasEntry)
         {
-            return existing;
+            return ValidateMetadata(existing);
         }
 
         var newMetadata = new SessionMetadata(_machineNameProvider.GetMachineName(), _timeProvider.GetUtcNow());
@@ -64,7 +64,18 @@ internal sealed class SessionStateManager : ISessionStateManager
     {
         var resolvedSession = EnsureSessionAvailable(session);
         await resolvedSession.LoadAsync(cancellationToken).ConfigureAwait(false);
-        return Read<SessionDemoModel>(resolvedSession, SessionKeys.DemoItem);
+        var (value, hasEntry) = ReadEntry<SessionDemoModel>(resolvedSession, SessionKeys.DemoItem);
+        if (!hasEntry)
+        {
+            return null;
+        }
+
+        if (value is null)
+        {
+            throw new InvalidOperationException("Session entry 'SessionDemoItem' is corrupted.");
+        }
+
+        return value;
     }
 
     private static ISession EnsureSessionAvailable(ISession? session)
@@ -72,21 +83,32 @@ internal sealed class SessionStateManager : ISessionStateManager
         return session ?? throw new InvalidOperationException("Session state is not enabled for this request.");
     }
 
-    private T? Read<T>(ISession session, string key)
+    private (T? Value, bool HasEntry) ReadEntry<T>(ISession session, string key)
     {
         if (!session.TryGetValue(key, out var buffer))
         {
-            return default;
+            return (default, false);
         }
 
         try
         {
-            return JsonSerializer.Deserialize<T>(buffer, SerializerOptions);
+            return (JsonSerializer.Deserialize<T>(buffer, SerializerOptions), true);
         }
         catch (JsonException exception)
         {
             _logger.LogError(exception, "The session entry '{Key}' is corrupted and cannot be parsed.", key);
             throw new InvalidOperationException($"Session entry '{key}' is corrupted.", exception);
         }
+    }
+
+    private SessionMetadata ValidateMetadata(SessionMetadata? metadata)
+    {
+        if (metadata is null || string.IsNullOrWhiteSpace(metadata.MachineName) || metadata.SessionStartTimeUtc == default)
+        {
+            _logger.LogError("Session metadata entry is corrupted: {@Metadata}", metadata);
+            throw new InvalidOperationException("Session metadata entry is corrupted.");
+        }
+
+        return metadata;
     }
 }

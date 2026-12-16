@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Threading.Tasks;
@@ -51,11 +53,7 @@ public sealed class SqlServerSessionTests
     [ClassCleanup]
     public static async Task ClassCleanup()
     {
-        if (_directories is not null)
-        {
-            _directories.Dispose();
-        }
-
+        _directories?.Dispose();
         if (_database is not null)
         {
             await _database.DisposeAsync();
@@ -65,7 +63,26 @@ public sealed class SqlServerSessionTests
     [TestInitialize]
     public async Task TestInitialize()
     {
+        await _database!.EnsureRunningAsync();
         await _cacheInspector!.ClearAsync();
+    }
+
+    [TestMethod]
+    public async Task Session_ViewModelRendersMetadataAndInitialDemoItem()
+    {
+        var options = CloneSessionOptions();
+        using var factory = CreateFactory(options, "node-view");
+        using var client = CreateSessionClient(factory, options);
+
+        var snapshot = await client.GetSessionPageAsync();
+
+        Assert.AreEqual("node-view", snapshot.MachineName);
+        Assert.IsTrue(DateTimeOffset.TryParse(snapshot.SessionStart, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out _));
+        Assert.AreEqual(string.Empty, snapshot.DemoInt);
+        Assert.AreEqual(string.Empty, snapshot.DemoString);
+        Assert.IsFalse(string.IsNullOrEmpty(client.Tokens.SessionCookie));
+        Assert.IsFalse(string.IsNullOrEmpty(client.Tokens.AntiforgeryCookie));
+        Assert.IsFalse(string.IsNullOrEmpty(client.Tokens.AntiforgeryField));
     }
 
     [TestMethod]
@@ -77,7 +94,6 @@ public sealed class SqlServerSessionTests
         using var clientA = CreateSessionClient(factoryA, options);
 
         var first = await clientA.GetSessionPageAsync();
-        Assert.AreEqual("node-a", first.MachineName, "machine name should match creating instance.");
         var firstStart = DateTimeOffset.Parse(first.SessionStart, CultureInfo.InvariantCulture);
 
         var second = await clientA.GetSessionPageAsync();
@@ -86,23 +102,50 @@ public sealed class SqlServerSessionTests
         Assert.AreEqual(firstStart, secondStart);
 
         using var factoryB = CreateFactory(options, "node-b");
-        using var clientB = CreateSessionClient(factoryB, clientA.Tokens.Clone());
-
+        using var clientB = CreateSessionClient(factoryB, options, clientA.Tokens.Clone());
         var third = await clientB.GetSessionPageAsync();
         var thirdStart = DateTimeOffset.Parse(third.SessionStart, CultureInfo.InvariantCulture);
-        Assert.AreEqual(first.MachineName, third.MachineName, "metadata should not change across instances.");
+
+        Assert.AreEqual(first.MachineName, third.MachineName);
         Assert.AreEqual(firstStart, thirdStart);
 
         var rows = await _cacheInspector!.GetRowsAsync();
-        Assert.IsTrue(rows.Count > 0, "expected cache rows to exist.");
+        Assert.IsTrue(rows.Count > 0);
         foreach (var row in rows)
         {
             Assert.IsTrue(row.ExpiresAtTime > DateTimeOffset.UtcNow);
-            if (row.SlidingExpirationInSeconds.HasValue)
+            if (row.SlidingExpiration is TimeSpan sliding)
             {
-                Assert.AreEqual((int)options.IdleTimeout.TotalSeconds, row.SlidingExpirationInSeconds.Value);
+                Assert.AreEqual(options.IdleTimeout, sliding);
             }
         }
+    }
+
+    [TestMethod]
+    public async Task Session_RetainsDemoItemAcrossHostRestart()
+    {
+        var options = CloneSessionOptions();
+
+        SessionPageSnapshot beforeRestart;
+        SessionTokens tokens;
+        {
+            using var factory = CreateFactory(options, "node-initial");
+            using var client = CreateSessionClient(factory, options);
+
+            await client.GetSessionPageAsync();
+            await client.SetDemoItemAsync("7", "persisted");
+            beforeRestart = await client.GetSessionPageAsync();
+            tokens = client.Tokens.Clone();
+        }
+
+        using var restartedFactory = CreateFactory(options, "node-restarted");
+        using var restartedClient = CreateSessionClient(restartedFactory, options, tokens);
+        var afterRestart = await restartedClient.GetSessionPageAsync();
+
+        Assert.AreEqual(beforeRestart.DemoInt, afterRestart.DemoInt);
+        Assert.AreEqual(beforeRestart.DemoString, afterRestart.DemoString);
+        Assert.AreEqual(beforeRestart.MachineName, afterRestart.MachineName);
+        Assert.AreEqual(beforeRestart.SessionStart, afterRestart.SessionStart);
     }
 
     [TestMethod]
@@ -112,15 +155,15 @@ public sealed class SqlServerSessionTests
         using var factory = CreateFactory(options, "node-demo");
         using var client = CreateSessionClient(factory, options);
 
-        var initial = await client.GetSessionPageAsync();
-        Assert.AreEqual(string.Empty, initial.DemoInt);
-        Assert.AreEqual(string.Empty, initial.DemoString);
+        await client.GetSessionPageAsync();
+        var updated = await client.SetDemoItemAsync("42", "forty-two");
 
-        var updated = await client.SetDemoItemAsync("42");
         Assert.AreEqual("42", updated.DemoInt);
+        Assert.AreEqual("forty-two", updated.DemoString);
 
         var reload = await client.GetSessionPageAsync();
         Assert.AreEqual("42", reload.DemoInt);
+        Assert.AreEqual("forty-two", reload.DemoString);
     }
 
     [TestMethod]
@@ -134,14 +177,19 @@ public sealed class SqlServerSessionTests
         using var client1 = CreateSessionClient(factory1, options);
         using var client2 = CreateSessionClient(factory2, options);
 
-        await client1.SetDemoItemAsync("10");
-        await client2.SetDemoItemAsync("99");
+        await client1.GetSessionPageAsync();
+        await client2.GetSessionPageAsync();
+
+        await client1.SetDemoItemAsync("10", "client-one");
+        await client2.SetDemoItemAsync("99", "client-two");
 
         var snapshot1 = await client1.GetSessionPageAsync();
         var snapshot2 = await client2.GetSessionPageAsync();
 
         Assert.AreEqual("10", snapshot1.DemoInt);
         Assert.AreEqual("99", snapshot2.DemoInt);
+        Assert.AreEqual("client-one", snapshot1.DemoString);
+        Assert.AreEqual("client-two", snapshot2.DemoString);
         Assert.AreNotEqual(client1.Tokens.SessionCookie, client2.Tokens.SessionCookie);
     }
 
@@ -149,7 +197,6 @@ public sealed class SqlServerSessionTests
     public async Task Session_ExpirationIssuesNewMetadata()
     {
         var options = CloneSessionOptions(o => o.IdleTimeout = TimeSpan.FromSeconds(5));
-
         using var factory = CreateFactory(options, "node-expiration");
         using var client = CreateSessionClient(factory, options);
 
@@ -162,21 +209,47 @@ public sealed class SqlServerSessionTests
         var secondStart = DateTimeOffset.Parse(second.SessionStart, CultureInfo.InvariantCulture);
 
         Assert.IsTrue(secondStart > firstStart);
-        Assert.AreEqual(first.MachineName, second.MachineName, "machine metadata should derive from the latest instance");
+        Assert.AreEqual("node-expiration", second.MachineName);
     }
 
     [TestMethod]
     public async Task Session_FailedCacheWriteSurfacesError()
     {
-        var options = CloneSessionOptions(o =>
-        {
-            o.Cache.ConnectionString = "Server=invalid.example;Database=missing;User Id=sa;Password=bad;TrustServerCertificate=True;Connect Timeout=1";
-        });
-
+        var options = CloneSessionOptions();
         using var factory = CreateFactory(options, "node-failure");
         using var client = CreateSessionClient(factory, options);
 
-        await Assert.ThrowsExceptionAsync<HttpRequestException>(() => client.GetSessionPageAsync());
+        await client.GetSessionPageAsync();
+
+        await _database!.StopAsync();
+        try
+        {
+            await Assert.ThrowsExceptionAsync<HttpRequestException>(() => client.SetDemoItemAsync("15", "failure"));
+        }
+        finally
+        {
+            await _database.StartAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task Session_AntiforgeryMissingTokenRejected()
+    {
+        var options = CloneSessionOptions();
+        using var factory = CreateFactory(options, "node-antiforgery");
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var getResponse = await client.GetAsync("/aspnet-session");
+        getResponse.EnsureSuccessStatusCode();
+
+        var postContent = new FormUrlEncodedContent(new[]
+        {
+            new KeyValuePair<string, string>("DemoItem.IntSessionItem", "5"),
+            new KeyValuePair<string, string>("DemoItem.StringSessionItem", "unauthorized")
+        });
+
+        var postResponse = await client.PostAsync("/aspnet-session", postContent);
+        Assert.AreEqual(HttpStatusCode.BadRequest, postResponse.StatusCode);
     }
 
     [TestMethod]
@@ -191,6 +264,20 @@ public sealed class SqlServerSessionTests
             TimeProvider.System);
 
         await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => manager.LoadAsync(session, default));
+    }
+
+    [TestMethod]
+    public async Task SessionStateManager_ThrowsWhenMetadataCorrupted()
+    {
+        var session = new InMemorySession();
+        session.SetRaw("SessionMetadata", Encoding.UTF8.GetBytes("{}"));
+
+        var manager = new SessionStateManager(
+            NullLogger<SessionStateManager>.Instance,
+            new TestMachineNameProvider("test-node"),
+            TimeProvider.System);
+
+        await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => manager.EnsureMetadataAsync(session, default));
     }
 
     private static SqlServerSessionOptions CloneSessionOptions(Action<SqlServerSessionOptions>? configure = null)
@@ -224,14 +311,14 @@ public sealed class SqlServerSessionTests
         return new SessionHostApplicationFactory(options, machineName, _directories!.KeyRingPath);
     }
 
-    private static SessionTestClient CreateSessionClient(SessionHostApplicationFactory factory, SqlServerSessionOptions options)
+    private static SessionTestClient CreateSessionClient(SessionHostApplicationFactory factory, SqlServerSessionOptions options, SessionTokens? existingTokens = null)
     {
         var httpClient = factory.CreateClient(new WebApplicationFactoryClientOptions
         {
             AllowAutoRedirect = false
         });
 
-        var tokens = new SessionTokens(options.CookieName, SessionHostApplicationFactory.GetAntiforgeryCookieName());
+        var tokens = existingTokens ?? new SessionTokens(options.CookieName, SessionHostApplicationFactory.GetAntiforgeryCookieName());
         return new SessionTestClient(httpClient, tokens);
     }
 

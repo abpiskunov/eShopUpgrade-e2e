@@ -37,7 +37,7 @@ internal sealed class SessionCacheInspector
         {
             var id = reader.GetString(0);
             var expires = reader.GetDateTimeOffset(1);
-            var sliding = reader.IsDBNull(2) ? (int?)null : reader.GetInt32(2);
+            var sliding = reader.IsDBNull(2) ? (TimeSpan?)null : TimeSpan.FromSeconds(reader.GetInt64(2));
             results.Add(new CacheRow(id, expires, sliding));
         }
 
@@ -53,5 +53,5 @@ internal sealed class SessionCacheInspector
         await command.ExecuteNonQueryAsync();
     }
 
-    public sealed record CacheRow(string Id, DateTimeOffset ExpiresAtTime, int? SlidingExpirationInSeconds);
+    public sealed record CacheRow(string Id, DateTimeOffset ExpiresAtTime, TimeSpan? SlidingExpiration);
 }

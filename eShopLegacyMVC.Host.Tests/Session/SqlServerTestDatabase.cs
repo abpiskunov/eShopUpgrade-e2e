@@ -9,6 +9,7 @@ namespace eShopLegacyMVC.Host.Tests.Session;
 internal sealed class SqlServerTestDatabase : IAsyncDisposable, IDisposable
 {
     private readonly MsSqlTestcontainer _container;
+    private bool _isRunning;
 
     public SqlServerTestDatabase()
     {
@@ -25,9 +26,36 @@ internal sealed class SqlServerTestDatabase : IAsyncDisposable, IDisposable
 
     public string ConnectionString => _container.ConnectionString;
 
+    public bool IsRunning => _isRunning;
+
     public async Task InitializeAsync()
     {
+        await StartAsync();
+    }
+
+    public async Task StartAsync()
+    {
         await _container.StartAsync();
+        _isRunning = true;
+    }
+
+    public async Task StopAsync()
+    {
+        if (!_isRunning)
+        {
+            return;
+        }
+
+        await _container.StopAsync();
+        _isRunning = false;
+    }
+
+    public async Task EnsureRunningAsync()
+    {
+        if (!_isRunning)
+        {
+            await StartAsync();
+        }
     }
 
     public async ValueTask DisposeAsync()
