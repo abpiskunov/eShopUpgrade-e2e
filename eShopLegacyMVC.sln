@@ -3,13 +3,13 @@ Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.32014.148
 MinimumVisualStudioVersion = 10.0.40219.1
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "eShopLegacyMVC", "eShopLegacyMVC\eShopLegacyMVC.csproj", "{C4E50A92-30E2-4592-9A9A-A9D2B1B13A7E}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "eShopLegacyMVC", "eShopLegacyMVC\eShopLegacyMVC.csproj", "{2A13C9C1-8BB4-4BD4-9B0F-9D786D2C797F}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "eShopLegacy.Utilities", "eShopLegacy.Utilities\eShopLegacy.Utilities.csproj", "{D466562E-F48C-4EF1-AE08-3A80B0ED9671}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "eShopLegacy.Common", "eShopLegacy.Common\eShopLegacy.Common.csproj", "{C06AFEF4-F9EA-4C92-9A4F-335529727BC5}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "eShopLegacyMVC.Test", "eShopLegacyMVC.Test\eShopLegacyMVC.Test.csproj", "{5C947148-ADD6-4F4F-B83C-1C9B14B706E6}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "eShopLegacyMVC.Host.Tests", "eShopLegacyMVC.Host.Tests\eShopLegacyMVC.Host.Tests.csproj", "{B2DB2AE5-F52E-4B3B-8E88-4E246B3C9493}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "eShopLegacy.Shared.Tests", "eShopLegacy.Shared.Tests\eShopLegacy.Shared.Tests.csproj", "{63E9A998-DF40-40BD-80F7-86E888C38CFA}"
 EndProject
@@ -21,10 +21,10 @@ Global
 		Release|Any CPU = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
-		{C4E50A92-30E2-4592-9A9A-A9D2B1B13A7E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{C4E50A92-30E2-4592-9A9A-A9D2B1B13A7E}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{C4E50A92-30E2-4592-9A9A-A9D2B1B13A7E}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{C4E50A92-30E2-4592-9A9A-A9D2B1B13A7E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{2A13C9C1-8BB4-4BD4-9B0F-9D786D2C797F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{2A13C9C1-8BB4-4BD4-9B0F-9D786D2C797F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{2A13C9C1-8BB4-4BD4-9B0F-9D786D2C797F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{2A13C9C1-8BB4-4BD4-9B0F-9D786D2C797F}.Release|Any CPU.Build.0 = Release|Any CPU
 		{D466562E-F48C-4EF1-AE08-3A80B0ED9671}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{D466562E-F48C-4EF1-AE08-3A80B0ED9671}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{D466562E-F48C-4EF1-AE08-3A80B0ED9671}.Release|Any CPU.ActiveCfg = Release|Any CPU
@@ -33,10 +33,10 @@ Global
 		{C06AFEF4-F9EA-4C92-9A4F-335529727BC5}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{C06AFEF4-F9EA-4C92-9A4F-335529727BC5}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{C06AFEF4-F9EA-4C92-9A4F-335529727BC5}.Release|Any CPU.Build.0 = Release|Any CPU
-		{5C947148-ADD6-4F4F-B83C-1C9B14B706E6}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{5C947148-ADD6-4F4F-B83C-1C9B14B706E6}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{5C947148-ADD6-4F4F-B83C-1C9B14B706E6}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{5C947148-ADD6-4F4F-B83C-1C9B14B706E6}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B2DB2AE5-F52E-4B3B-8E88-4E246B3C9493}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B2DB2AE5-F52E-4B3B-8E88-4E246B3C9493}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B2DB2AE5-F52E-4B3B-8E88-4E246B3C9493}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B2DB2AE5-F52E-4B3B-8E88-4E246B3C9493}.Release|Any CPU.Build.0 = Release|Any CPU
 		{63E9A998-DF40-40BD-80F7-86E888C38CFA}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{63E9A998-DF40-40BD-80F7-86E888C38CFA}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{63E9A998-DF40-40BD-80F7-86E888C38CFA}.Release|Any CPU.ActiveCfg = Release|Any CPU
