@@ -1,0 +1,48 @@
+@model eShopLegacyMVC.Session.SessionPageViewModel
+
+@{
+    ViewBag.Title = "ASP.NET Core distributed session";
+    var isoStart = Model.SessionStartTimeUtc.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+    var intValue = Model.DemoItem.IntSessionItem?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+    var stringValue = Model.DemoItem.StringSessionItem ?? string.Empty;
+}
+
+<section id="session-state"
+         data-machine-name="@Model.MachineName"
+         data-session-start="@isoStart"
+         data-demo-int="@intValue"
+         data-demo-string="@stringValue">
+    <h1>ASP.NET Core Session Demo</h1>
+
+    <div class="session-metadata">
+        <p><strong>Machine name:</strong> <span id="session-machine-name">@Model.MachineName</span></p>
+        <p><strong>Session started (UTC):</strong> <span id="session-start-time">@isoStart</span></p>
+    </div>
+
+    <h4>Current session items</h4>
+    <hr />
+    <div class="container">
+        <div class="row">
+            <div class="col-md-4">
+                @using (Html.BeginForm("Index", "AspNetSession", FormMethod.Post))
+                {
+                    @Html.AntiForgeryToken()
+                    @Html.ValidationSummary(true, "", new { @class = "text-danger" })
+                    <div class="form-group">
+                        @Html.LabelFor(model => model.DemoItem.IntSessionItem, htmlAttributes: new { @class = "control-label" })
+                        @Html.EditorFor(model => model.DemoItem.IntSessionItem, new { htmlAttributes = new { @class = "form-control" } })
+                        @Html.ValidationMessageFor(model => model.DemoItem.IntSessionItem, "", new { @class = "text-danger" })
+                    </div>
+                    <div class="form-group">
+                        @Html.LabelFor(model => model.DemoItem.StringSessionItem, htmlAttributes: new { @class = "control-label" })
+                        @Html.EditorFor(model => model.DemoItem.StringSessionItem, new { htmlAttributes = new { @class = "form-control" } })
+                        @Html.ValidationMessageFor(model => model.DemoItem.StringSessionItem, "", new { @class = "text-danger" })
+                    </div>
+                    <div class="form-group">
+                        <button type="submit" class="btn esh-button esh-button-primary">Update session</button>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+</section>
