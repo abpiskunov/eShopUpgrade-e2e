@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -191,7 +192,8 @@ namespace eShopLegacyMVC.Test.Models
         {
             foreach (var validationResult in validationResults)
             {
-                if (validationResult.MemberNames.Contains(propertyName) && validationResult.ErrorMessage.Contains(errorMessage))
+                if (validationResult.MemberNames.Contains(propertyName) &&
+                    (validationResult.ErrorMessage?.Contains(errorMessage, StringComparison.Ordinal) ?? false))
                 {
                     return true;
                 }

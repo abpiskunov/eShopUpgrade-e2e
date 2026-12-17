@@ -1,14 +1,16 @@
-using eShopLegacyMVC.Controllers.WebApi;
+using System;
+using System.Collections.Generic;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using eShopLegacy.Utilities;
+using eShopLegacyMVC.Controllers.Api;
 using eShopLegacyMVC.Models;
 using eShopLegacyMVC.Services;
 using eShopLegacyMVC.ViewModel;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Net;
-using System.Net.Http;
-using System.Threading.Tasks;
 
 namespace eShopLegacyMVC.Test.Controllers
 {
@@ -16,36 +18,64 @@ namespace eShopLegacyMVC.Test.Controllers
     public class FilesControllerExportTests
     {
         [TestMethod]
-        public async Task Get_ReturnsApprovedJsonPayloadAsync()
+        public async Task Get_ReturnsContractedJsonPayloadAsync()
         {
-            using var controller = new FilesController(new FakeCatalogService(new[]
+            var controller = CreateController(new[]
             {
                 new CatalogBrand { Id = 1, Brand = "Contoso" },
                 new CatalogBrand { Id = 2, Brand = "Fabrikam" }
-            }));
-            using var response = controller.Get();
+            });
 
-            Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
-            Assert.IsNotNull(response.Content);
-            Assert.AreEqual("application/json", response.Content!.Headers.ContentType?.MediaType);
-            Assert.AreEqual("utf-8", response.Content.Headers.ContentType?.CharSet);
+            var result = await controller.Get(CancellationToken.None).ConfigureAwait(false);
 
-            var payload = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-            Assert.AreEqual("[{\"Id\":1,\"Brand\":\"Contoso\"},{\"Id\":2,\"Brand\":\"Fabrikam\"}]", payload);
+            var fileResult = result as FileContentResult;
+            Assert.IsNotNull(fileResult);
+            Assert.AreEqual("application/json; charset=utf-8", fileResult.ContentType);
+            Assert.AreEqual("[{\"Id\":1,\"Brand\":\"Contoso\"},{\"Id\":2,\"Brand\":\"Fabrikam\"}]", Encoding.UTF8.GetString(fileResult.FileContents));
+            Assert.AreEqual("v1", controller.Response.Headers["X-eShopLegacy-BrandExport-Version"]);
+        }
+
+        [TestMethod]
+        public async Task Get_NormalizesNullBrandNamesToEmptyStringsAsync()
+        {
+            var controller = CreateController(new[]
+            {
+                new CatalogBrand { Id = 5, Brand = null }
+            });
+
+            var result = await controller.Get(CancellationToken.None).ConfigureAwait(false);
+
+            var fileResult = result as FileContentResult;
+            Assert.IsNotNull(fileResult);
+            Assert.AreEqual("[{\"Id\":5,\"Brand\":\"\"}]", Encoding.UTF8.GetString(fileResult.FileContents));
+        }
+
+        private FilesController CreateController(IEnumerable<CatalogBrand> brands)
+        {
+            var service = new FakeCatalogService(brands);
+            var builder = new BrandExportContentBuilder(new Serializing());
+            var controller = new FilesController(service, builder)
+            {
+                ControllerContext = new ControllerContext
+                {
+                    HttpContext = new DefaultHttpContext()
+                }
+            };
+            return controller;
         }
 
         private sealed class FakeCatalogService : ICatalogService
         {
-            private readonly IReadOnlyList<CatalogBrand> _catalogBrands;
+            private readonly IReadOnlyList<CatalogBrand> _brands;
 
             public FakeCatalogService(IEnumerable<CatalogBrand> brands)
             {
-                _catalogBrands = brands.ToList();
+                _brands = new List<CatalogBrand>(brands);
             }
 
-            public IEnumerable<CatalogBrand> GetCatalogBrands() => _catalogBrands;
+            public IEnumerable<CatalogBrand> GetCatalogBrands() => _brands;
 
-            public CatalogItem FindCatalogItem(int id) => throw new NotSupportedException();
+            public CatalogItem? FindCatalogItem(int id) => throw new NotSupportedException();
 
             public PaginatedItemsViewModel<CatalogItem> GetCatalogItemsPaginated(int pageSize, int pageIndex) =>
                 throw new NotSupportedException();
