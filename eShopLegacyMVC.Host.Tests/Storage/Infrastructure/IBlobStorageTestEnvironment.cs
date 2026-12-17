@@ -15,6 +15,8 @@ internal interface IBlobStorageTestEnvironment : IDisposable
 
     IPictureStorage PictureStorage { get; }
 
+    string ConnectionString { get; }
+
     Task UploadDocumentAsync(string fileName, string contentType, string content);
 
     Task UploadPictureAsync(string fileName, string contentType, Stream content);
