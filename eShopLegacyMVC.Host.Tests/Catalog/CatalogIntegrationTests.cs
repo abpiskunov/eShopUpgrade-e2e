@@ -91,6 +91,30 @@ public sealed class CatalogIntegrationTests
         Assert.AreEqual("application/json; charset=utf-8", response.Content.Headers.ContentType?.ToString());
         var payload = await response.Content.ReadAsStringAsync();
         Assert.AreEqual("[]", payload);
+        Assert.AreEqual("v1", response.Headers.GetValues("X-eShopLegacy-BrandExport-Version").Single());
+    }
+
+    [TestMethod]
+    public async Task FilesController_V1AliasMatchesRootContract()
+    {
+        using var factory = new CatalogHostApplicationFactory(
+            configureServices: services =>
+            {
+                services.RemoveAll<ICatalogService>();
+                services.AddSingleton<ICatalogService>(new EmptyCatalogService());
+            });
+
+        using var client = factory.CreateClient();
+        var rootResponse = await client.GetAsync("/api/files");
+        rootResponse.EnsureSuccessStatusCode();
+        var aliasResponse = await client.GetAsync("/api/v1/files");
+        aliasResponse.EnsureSuccessStatusCode();
+
+        Assert.AreEqual(
+            await rootResponse.Content.ReadAsStringAsync(),
+            await aliasResponse.Content.ReadAsStringAsync(),
+            "Versioned alias must match legacy contract byte-for-byte.");
+        Assert.AreEqual("v1", aliasResponse.Headers.GetValues("X-eShopLegacy-BrandExport-Version").Single());
     }
 
     [TestMethod]

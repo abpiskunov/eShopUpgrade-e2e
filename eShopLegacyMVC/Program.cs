@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography.X509Certificates;
 using eShopLegacy.Catalog.Seeding;
 using eShopLegacy.Common.Messaging;
 using eShopLegacy.Common.Storage;
@@ -17,6 +18,8 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Localization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging;
 
@@ -276,18 +279,113 @@ static void ConfigureDataProtection(WebApplicationBuilder builder)
         protectionBuilder.SetDefaultKeyLifetime(TimeSpan.FromDays(keyLifetimeDays.Value));
     }
 
-    var keyDirectory = dataProtectionSection.GetValue<string?>("KeyDirectory");
-    if (!string.IsNullOrWhiteSpace(keyDirectory))
+    var keyDirectory = ResolveKeyDirectory(builder.Environment, dataProtectionSection);
+    Directory.CreateDirectory(keyDirectory);
+    protectionBuilder.PersistKeysToFileSystem(new DirectoryInfo(keyDirectory));
+
+    ConfigureKeyEncryption(builder.Environment, dataProtectionSection, protectionBuilder);
+}
+
+static string ResolveKeyDirectory(IHostEnvironment environment, IConfigurationSection dataProtectionSection)
+{
+    var configuredPath = dataProtectionSection.GetValue<string?>("KeyDirectory");
+    if (string.IsNullOrWhiteSpace(configuredPath))
     {
-        var resolvedPath = keyDirectory;
-        if (!Path.IsPathRooted(resolvedPath))
+        if (environment.IsDevelopment())
         {
-            resolvedPath = Path.Combine(builder.Environment.ContentRootPath, resolvedPath);
+            return Path.Combine(environment.ContentRootPath, "App_Data", "DataProtection-Keys");
         }
 
-        Directory.CreateDirectory(resolvedPath);
-        protectionBuilder.PersistKeysToFileSystem(new DirectoryInfo(resolvedPath));
+        throw new InvalidOperationException("DataProtection:KeyDirectory must be configured to an absolute durable path outside the application layout.");
     }
+
+    var expandedPath = Environment.ExpandEnvironmentVariables(configuredPath);
+    var isAbsolute = Path.IsPathRooted(expandedPath);
+    var resolvedPath = isAbsolute
+        ? expandedPath
+        : Path.GetFullPath(expandedPath, environment.ContentRootPath);
+
+    var allowsRelative = environment.IsDevelopment() || environment.IsEnvironment("Testing");
+    if (!allowsRelative && !isAbsolute)
+    {
+        throw new InvalidOperationException("DataProtection:KeyDirectory must be an absolute path when running outside Development.");
+    }
+
+    return resolvedPath;
+}
+
+static void ConfigureKeyEncryption(IHostEnvironment environment, IConfigurationSection dataProtectionSection, IDataProtectionBuilder protectionBuilder)
+{
+    var encryptionSection = dataProtectionSection.GetSection("KeyEncryption");
+    var isRelaxedEnvironment = environment.IsDevelopment() || environment.IsEnvironment("Testing");
+    if (TryConfigureCertificateEncryption(encryptionSection, protectionBuilder))
+    {
+        return;
+    }
+
+    if (isRelaxedEnvironment)
+    {
+        if (OperatingSystem.IsWindows() && encryptionSection.GetValue("UseWindowsDpapi", false))
+        {
+            protectionBuilder.ProtectKeysWithDpapiNG();
+        }
+
+        return;
+    }
+
+    if (!isRelaxedEnvironment)
+    {
+        throw new InvalidOperationException("Configure DataProtection:KeyEncryption with a certificate path or thumbprint for non-development environments.");
+    }
+}
+
+static bool TryConfigureCertificateEncryption(IConfigurationSection encryptionSection, IDataProtectionBuilder protectionBuilder)
+{
+    if (encryptionSection == null)
+    {
+        return false;
+    }
+
+    var certificatePath = encryptionSection.GetValue<string?>("CertificatePath");
+    if (!string.IsNullOrWhiteSpace(certificatePath))
+    {
+        var expandedPath = Environment.ExpandEnvironmentVariables(certificatePath);
+        var resolvedPath = Path.GetFullPath(expandedPath);
+        if (!File.Exists(resolvedPath))
+        {
+            throw new FileNotFoundException("DataProtection:KeyEncryption certificate file was not found.", resolvedPath);
+        }
+
+        var storageFlags = OperatingSystem.IsWindows()
+            ? X509KeyStorageFlags.MachineKeySet | X509KeyStorageFlags.Exportable
+            : X509KeyStorageFlags.Exportable;
+        var certificatePassword = encryptionSection.GetValue<string?>("CertificatePassword");
+        var certificate = string.IsNullOrWhiteSpace(certificatePassword)
+            ? new X509Certificate2(resolvedPath)
+            : new X509Certificate2(resolvedPath, certificatePassword, storageFlags);
+
+        protectionBuilder.ProtectKeysWithCertificate(certificate);
+        return true;
+    }
+
+    var thumbprint = encryptionSection.GetValue<string?>("CertificateThumbprint");
+    if (!string.IsNullOrWhiteSpace(thumbprint))
+    {
+        var storeName = encryptionSection.GetValue("StoreName", StoreName.My);
+        var storeLocation = encryptionSection.GetValue("StoreLocation", StoreLocation.LocalMachine);
+        using var store = new X509Store(storeName, storeLocation);
+        store.Open(OpenFlags.ReadOnly);
+        var certificates = store.Certificates.Find(X509FindType.FindByThumbprint, thumbprint, validOnly: false);
+        if (certificates.Count == 0)
+        {
+            throw new InvalidOperationException($"No certificate with thumbprint '{thumbprint}' was found in {storeLocation}/{storeName}.");
+        }
+
+        protectionBuilder.ProtectKeysWithCertificate(certificates[0]);
+        return true;
+    }
+
+    return false;
 }
 
 public partial class Program;

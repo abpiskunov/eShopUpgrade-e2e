@@ -54,4 +54,18 @@ public sealed class PipelineRouteTests
         StringAssert.Contains(html, "An error occurred while processing your request.");
         StringAssert.Contains(html, "Request ID:");
     }
+
+    [TestMethod]
+    public async Task ErrorEndpointAcceptsReExecutedPosts()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/error")
+        {
+            Content = new StringContent(string.Empty)
+        };
+
+        var response = await _client!.SendAsync(request);
+        Assert.AreEqual(HttpStatusCode.InternalServerError, response.StatusCode, "POST /error should re-render the production error view.");
+        var html = await response.Content.ReadAsStringAsync();
+        StringAssert.Contains(html, "An error occurred while processing your request.");
+    }
 }

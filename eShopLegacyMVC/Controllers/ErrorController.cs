@@ -9,7 +9,7 @@ namespace eShopLegacyMVC.Controllers;
 [Route("error")]
 public sealed class ErrorController : Controller
 {
-    [HttpGet]
+    [AcceptVerbs("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS")]
     [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
     public IActionResult Index()
     {
