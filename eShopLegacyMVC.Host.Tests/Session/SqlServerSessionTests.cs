@@ -49,7 +49,7 @@ public sealed class SqlServerSessionTests
         _baseOptions.Cache.SchemaName = SchemaName;
         _baseOptions.Cache.TableName = TableName;
         _baseOptions.Cache.DefaultSlidingExpiration = _baseOptions.IdleTimeout;
-        _baseOptions.Cache.ExpiredItemsDeletionInterval = TimeSpan.FromSeconds(5);
+        _baseOptions.Cache.ExpiredItemsDeletionInterval = TimeSpan.FromMinutes(5);
 
         _cacheInspector = new SessionCacheInspector(_database.ConnectionString, SchemaName, TableName);
     }
@@ -364,21 +364,22 @@ public sealed class SqlServerSessionTests
         return new SessionTestClient(httpClient, tokens);
     }
 
-    private static Task EnableCacheWriteFailureTriggerAsync()
+    private static async Task EnableCacheWriteFailureTriggerAsync()
     {
-        return _database!.ExecuteAsync($"""
-            CREATE OR ALTER TRIGGER [{SchemaName}].[{CacheWriteFailureTriggerName}]
-            ON [{SchemaName}].[{TableName}]
-            AFTER INSERT, UPDATE
-            AS
-            BEGIN
-                IF UPDATE([Value])
-                BEGIN
-                    RAISERROR('Simulated cache persistence failure.', 16, 1);
-                    ROLLBACK TRANSACTION;
-                END
-            END
-            """);
+        await DisableCacheWriteFailureTriggerAsync();
+        await _database!.ExecuteAsync($"""
+CREATE TRIGGER [{SchemaName}].[{CacheWriteFailureTriggerName}]
+ON [{SchemaName}].[{TableName}]
+AFTER INSERT, UPDATE
+AS
+BEGIN
+    IF UPDATE([Value])
+    BEGIN
+        RAISERROR('Simulated cache persistence failure.', 16, 1);
+        ROLLBACK TRANSACTION;
+    END
+END
+""");
     }
 
     private static Task DisableCacheWriteFailureTriggerAsync()
