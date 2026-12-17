@@ -45,33 +45,50 @@ foreach ($file in $trxFiles) {
 
     $unitTestDefinitions = @{}
     foreach ($unit in $document.SelectNodes("//t:UnitTest", $nsManager)) {
-        $id = $unit.Attributes["id"]?.Value
-        $name = $unit.Attributes["name"]?.Value
+        $idAttr = $unit.Attributes["id"]
+        $id = if ($idAttr) { $idAttr.Value } else { $null }
+        $nameAttr = $unit.Attributes["name"]
+        $name = if ($nameAttr) { $nameAttr.Value } else { $null }
         if ([string]::IsNullOrWhiteSpace($id) -or [string]::IsNullOrWhiteSpace($name)) {
             continue
         }
 
+        $testMethodNode = $unit.SelectSingleNode("t:TestMethod", $nsManager)
+        $classAttribute = if ($testMethodNode) { $testMethodNode.Attributes["className"] } else { $null }
+        $className = if ($classAttribute) { $classAttribute.Value } else { $null }
+        $fullName = if ([string]::IsNullOrWhiteSpace($className)) { $name } else { "$className.$name" }
+
         if (-not $unitTestDefinitions.ContainsKey($id)) {
-            $unitTestDefinitions[$id] = $name
+            $unitTestDefinitions[$id] = [pscustomobject]@{
+                DisplayName = $name
+                FullName    = $fullName
+            }
         }
     }
 
     foreach ($result in $document.SelectNodes("//t:UnitTestResult", $nsManager)) {
-        $testId = $result.Attributes["testId"]?.Value
+        $testIdAttribute = $result.Attributes["testId"]
+        $testId = if ($testIdAttribute) { $testIdAttribute.Value } else { $null }
         if ([string]::IsNullOrWhiteSpace($testId)) {
             continue
         }
 
-        $name = $unitTestDefinitions[$testId]
-        if ([string]::IsNullOrWhiteSpace($name)) {
+        $definition = $unitTestDefinitions[$testId]
+        if (-not $definition) {
             continue
         }
 
-        $outcome = $result.Attributes["outcome"]?.Value
+        $identifier = if ([string]::IsNullOrWhiteSpace($definition.FullName)) { $definition.DisplayName } else { $definition.FullName }
+        if ([string]::IsNullOrWhiteSpace($identifier)) {
+            continue
+        }
+
+        $outcomeAttribute = $result.Attributes["outcome"]
+        $outcome = if ($outcomeAttribute) { $outcomeAttribute.Value } else { $null }
         $outcome = if ([string]::IsNullOrWhiteSpace($outcome)) { "Unknown" } else { $outcome }
 
-        if (-not $testOutcomes.ContainsKey($name) -or $testOutcomes[$name].Outcome -ne "Failed") {
-            $testOutcomes[$name] = [pscustomobject]@{
+        if (-not $testOutcomes.ContainsKey($identifier) -or $testOutcomes[$identifier].Outcome -ne "Failed") {
+            $testOutcomes[$identifier] = [pscustomobject]@{
                 Outcome = $outcome
                 Source  = $file.FullName
             }

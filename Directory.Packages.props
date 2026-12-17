@@ -1,5 +1,9 @@
 <Project>
-  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'eShopLegacy.Common' or '$(MSBuildProjectName)' == 'eShopLegacy.Utilities' or '$(MSBuildProjectName)' == 'eShopLegacy.Shared.Tests' or '$(MSBuildProjectName)' == 'eShopLegacy.ProviderIntegrationTests' or '$(MSBuildProjectName)' == 'eShopLegacyMVC.Host.Tests' or '$(MSBuildProjectName)' == 'eShopLegacyMVC' or '$(MSBuildProjectName)' == 'eShopLegacyMVC.Test'">
+  <PropertyGroup>
+    <_IsLegacyMvcWap Condition="'$(MSBuildProjectName)' == 'eShopLegacyMVC' and $([System.String]::Copy('$(MSBuildProjectDirectory)').ToLowerInvariant().Contains('eshoplegacymvc.legacy'))">true</_IsLegacyMvcWap>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="(('$(MSBuildProjectName)' == 'eShopLegacyMVC' and '$(_IsLegacyMvcWap)' != 'true') or '$(MSBuildProjectName)' == 'eShopLegacy.Common' or '$(MSBuildProjectName)' == 'eShopLegacy.Utilities' or '$(MSBuildProjectName)' == 'eShopLegacy.Shared.Tests' or '$(MSBuildProjectName)' == 'eShopLegacy.ProviderIntegrationTests' or '$(MSBuildProjectName)' == 'eShopLegacyMVC.Host.Tests' or '$(MSBuildProjectName)' == 'eShopLegacyMVC.Test')">
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
 
