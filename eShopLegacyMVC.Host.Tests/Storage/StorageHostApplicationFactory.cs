@@ -12,12 +12,15 @@ internal sealed class StorageHostApplicationFactory : WebApplicationFactory<Prog
 {
     private readonly Action<IServiceCollection>? _configureServices;
 
-    public StorageHostApplicationFactory(Action<IServiceCollection>? configureServices = null)
+    public StorageHostApplicationFactory(
+        Action<IServiceCollection>? configureServices = null,
+        IBlobStorageTestEnvironment? environment = null)
     {
         _configureServices = configureServices;
+        Environment = environment ?? new TestBlobStorageEnvironment();
     }
 
-    public TestBlobStorageEnvironment Environment { get; } = new();
+    public IBlobStorageTestEnvironment Environment { get; }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {

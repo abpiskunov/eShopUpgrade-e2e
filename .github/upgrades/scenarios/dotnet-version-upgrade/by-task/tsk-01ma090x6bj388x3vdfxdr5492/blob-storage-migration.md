@@ -53,6 +53,22 @@ Key Vault or user-secrets and map them to:
 Never check secrets into source control; update `usersecrets.json`, environment variables, or
 Key Vault references instead.
 
+### Test validation credentials
+
+Host and provider regression suites exercise the Azure adapters end-to-end. To run the new HTTP
+storage tests, set the following environment variable before invoking `dotnet test`:
+
+| Variable | Purpose |
+| --- | --- |
+| `ESHOP_BLOB_CONNECTION_STRING` | Connection string for an Azure Storage account where disposable containers may be created. |
+
+The host tests create unique containers named `documents-hosttests-<guid>` and
+`pictures-hosttests-<guid>`, validate uploads/lists/downloads through the controllers, and delete
+those containers during teardown. Provider integration tests additionally require the legacy
+`ESHOP_BLOB_DOCUMENT_CONTAINER` and `ESHOP_BLOB_PICTURE_CONTAINER` values for direct adapter
+coverage. When these variables are unset the suites mark the Azure scenarios inconclusive so the
+test report can record missing credentials as a blocker instead of fabricating a pass.
+
 ## 3. Copy documents
 
 Use `AzCopy` (v10+) so every transfer goes over HTTPS and can resume. The adapters flatten paths

@@ -5,11 +5,9 @@ using System.IO.Pipelines;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
-using System.Net.Http.Headers;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using AngleSharp.Html.Parser;
 using eShopLegacy.Common.Storage;
 using eShopLegacyMVC.Controllers;
 using Microsoft.AspNetCore.Http;
@@ -18,6 +16,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using static eShopLegacyMVC.Host.Tests.Storage.DocumentTestClient;
 
 namespace eShopLegacyMVC.Host.Tests.Storage;
 
@@ -95,6 +94,23 @@ public class DocumentsControllerTests
     }
 
     [TestMethod]
+    public async Task Download_DisablesClientCaching()
+    {
+        using var factory = new StorageHostApplicationFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        await UploadDocumentsAsync(client, new TestFile("files", "cache.txt", "text/plain", "payload"));
+
+        var response = await client.GetAsync("/documents/download?filename=cache.txt");
+        response.EnsureSuccessStatusCode();
+
+        Assert.IsTrue(response.Headers.CacheControl?.NoStore ?? false);
+        Assert.IsTrue(response.Headers.CacheControl?.NoCache ?? false);
+        Assert.AreEqual(TimeSpan.Zero, response.Headers.CacheControl?.MaxAge);
+        Assert.IsTrue(response.Headers.Pragma.Any(header => string.Equals(header.Name, "no-cache", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    [TestMethod]
     public async Task Upload_InvalidPathShowsValidationMessage()
     {
         using var factory = new StorageHostApplicationFactory();
@@ -162,53 +178,6 @@ public class DocumentsControllerTests
             disposable.Dispose();
         }
     }
-
-    private static Task UploadDocumentsAsync(HttpClient client, params TestFile[] files) =>
-        UploadDocumentsAsync(client, "/documents/upload", files);
-
-    private static async Task UploadDocumentsAsync(HttpClient client, string path, params TestFile[] files)
-    {
-        var response = await PostUploadAsync(client, path, expectRedirect: true, files);
-        Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
-    }
-
-    private static Task<HttpResponseMessage> PostUploadAsync(HttpClient client, bool expectRedirect, params TestFile[] files) =>
-        PostUploadAsync(client, "/documents/upload", expectRedirect, files);
-
-    private static async Task<HttpResponseMessage> PostUploadAsync(HttpClient client, string path, bool expectRedirect, params TestFile[] files)
-    {
-        var token = await AntiForgeryTokenExtractor.ExtractAsync(client, "/documents/upload");
-        using var form = new MultipartFormDataContent();
-
-        foreach (var file in files)
-        {
-            var stream = new MemoryStream(Encoding.UTF8.GetBytes(file.Content));
-            var content = new StreamContent(stream);
-            content.Headers.ContentType = new MediaTypeHeaderValue(file.ContentType);
-            form.Add(content, file.FieldName, file.FileName);
-        }
-
-        form.Add(new StringContent(token), "__RequestVerificationToken");
-        var response = await client.PostAsync(path, form);
-        if (expectRedirect)
-        {
-            Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
-        }
-
-        return response;
-    }
-
-    private static IReadOnlyList<string> ExtractDocumentNames(string html)
-    {
-        var parser = new HtmlParser();
-        var document = parser.ParseDocument(html);
-        return document.QuerySelectorAll("table tbody tr td:first-child")
-            .Select(cell => cell.TextContent.Trim())
-            .Where(name => !string.IsNullOrEmpty(name))
-            .ToList();
-    }
-
-    private sealed record TestFile(string FieldName, string FileName, string ContentType, string Content);
 
     private sealed class ThrowingDocumentStorage : IDocumentStorage
     {

@@ -8,7 +8,7 @@ using eShopLegacy.Utilities.Storage;
 
 namespace eShopLegacyMVC.Host.Tests.Storage.Infrastructure;
 
-internal sealed class TestBlobStorageEnvironment : IDisposable
+internal sealed class TestBlobStorageEnvironment : IBlobStorageTestEnvironment
 {
     private const string AccountName = "devstoreaccount1";
     private readonly InMemoryBlobServer _server = new(AccountName);
