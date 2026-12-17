@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using eShopLegacyMVC.Host.Tests.Infrastructure;
 using Microsoft.Data.SqlClient;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace eShopLegacyMVC.Host.Tests.Session;
 
@@ -24,7 +25,7 @@ internal sealed class SqlServerTestDatabase : IAsyncDisposable
             : baseConnectionString;
         if (string.IsNullOrWhiteSpace(connectionString))
         {
-            throw new InvalidOperationException(
+            Assert.Inconclusive(
                 "Set ESHOP_SESSION_TEST_SQL_CONNECTION_STRING to an authorized SQL Server connection string with CREATE/DROP DATABASE permissions. " +
                 "Tests create a unique database per run and remove it afterward.");
         }
