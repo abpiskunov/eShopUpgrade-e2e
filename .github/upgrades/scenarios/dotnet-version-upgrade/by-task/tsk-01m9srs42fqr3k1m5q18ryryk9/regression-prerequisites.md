@@ -11,6 +11,12 @@ These settings make the provider/host regressions reproducible on Windows and Li
 | SQL distributed cache | `ESHOP_SQLCACHE_CONNECTION_STRING`, `ESHOP_SQLCACHE_SCHEMA`, `ESHOP_SQLCACHE_TABLE` | The schema/table must exist (create it once per environment with the DDL below). Cache keys are prefixed with the lease id so runs do not collide. The login requires `SELECT/INSERT/DELETE/UPDATE` on that table. |
 | SQL session + catalog databases | `ESHOP_SESSION_TEST_SQL_CONNECTION_STRING` | Points to an authorized SQL Server reachable from Windows and Linux agents. The login must have `CREATE DATABASE`, `ALTER`, and `DROP` permissions. Host tests create databases named `eshop_session_<lease>_<guid>` (sessions) and `eshop_catalog_<lease>_<guid>` (catalog) and drop them during disposal—there is no LocalDB fallback. |
 
+### Queue ownership and message receipts
+
+- `ESHOP_SERVICEBUS_QUEUE_OWNER` must exactly match `ESHOP_TEST_RESOURCE_LEASE`. Both provider and host suites refuse to run when the queue is not explicitly reserved for the current lease, preventing accidental drains of shared traffic.
+- Every Service Bus message body includes both the lease id and a per-test unique marker in at least one of the serialized fields (`Name`, `Description`, `PictureFileName`, or `PictureUri`). The receivers run in PeekLock mode, abandon non-matching messages, and complete only the message whose payload contains both markers plus the expected subject/content-type. No ReceiveAndDelete purge remains in the fixtures.
+- When recording evidence, capture the sanitized receipt: queue name, message `Subject`, `ContentType`, `ApplicationProperties["catalogItemId"]`, and a redacted JSON body showing the correlated fields. Never log connection strings or entire payloads with customer data.
+
 ### Resource provisioning
 
 1. **Service Bus** – Provision a queue reserved for automation (for example, `eshop-tests`). Enable PeekLock receives and keep `MaxDeliveryCount` at defaults; no purge jobs should run because tests abandon non-matching traffic. Supply a Service Bus connection string (shared access policy or SAS) with Manage + Send + Listen permissions; the helpers construct `ServiceBusClient(connectionString)` and do not accept Azure AD token credentials.
@@ -55,6 +61,14 @@ dotnet test eShopLegacyMVC.Host.Tests --filter "Catalog|Storage|Session" -f net1
 ```
 
 Run both commands on Windows and Linux. Publish the TRX files, redact secrets from captured logs, and record the lease id, queue name and temporary database names so the owner can verify cleanup or investigate failures. When a platform lacks a required service, mark the job failed and note the missing prerequisite; falling back to mock providers is not permitted.
+
+### Catalog coverage expectations
+
+- **Successful create** – `Catalog_Create_WithRealProviders_PublishesAndPersists` uses a real SQL catalog database plus the authorized Service Bus queue. It asserts that SQL contains the persisted row and Service Bus holds a message with matching subject, `catalogItemId`, and payload metadata before completing that single message.
+- **Invalid payload** – `Catalog_Create_InvalidPayload_DoesNotPublishToServiceBus` posts a payload that fails model validation while still emitting a unique marker in the form body. The Service Bus receive helper confirms that no message containing that marker ever appears, ensuring we do not publish when the host returns the form with validation errors.
+- **Publish failure after save** – `Catalog_Create_WhenPublishFailsAgainstRealServiceBus_ShowsErrorOnDetails` reconfigures the queue name to a non-existent, lease-prefixed queue. The host still saves to SQL, redirects to details, and shows the publish failure banner. The test verifies SQL persistence and HTTP surface area without mutating shared queues.
+
+Document in the test evidence which of the three scenarios ran, along with the correlated SQL database names, catalog item ids, and sanitized Service Bus receipts.
 
 ### Cleanup expectations
 

@@ -1,3 +1,4 @@
+using System;
 using eShopLegacy.Catalog.Seeding;
 using eShopLegacy.Common.Messaging;
 using eShopLegacyMVC.Controllers;
@@ -12,11 +13,16 @@ internal sealed class RealCatalogHostApplicationFactory : HostApplicationFactory
 {
     private readonly string _catalogConnectionString;
     private readonly HostIntegrationEnvironment.ServiceBusSettings _serviceBus;
+    private readonly Action<CatalogItemQueueOptions>? _configureQueue;
 
-    public RealCatalogHostApplicationFactory(string catalogConnectionString, HostIntegrationEnvironment.ServiceBusSettings serviceBus)
+    public RealCatalogHostApplicationFactory(
+        string catalogConnectionString,
+        HostIntegrationEnvironment.ServiceBusSettings serviceBus,
+        Action<CatalogItemQueueOptions>? configureQueue = null)
     {
         _catalogConnectionString = catalogConnectionString;
         _serviceBus = serviceBus;
+        _configureQueue = configureQueue;
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -47,6 +53,7 @@ internal sealed class RealCatalogHostApplicationFactory : HostApplicationFactory
                     queueOptions.ConnectionString = _serviceBus.ConnectionString;
                     queueOptions.QueueName = _serviceBus.QueueName;
                     queueOptions.Subject = CatalogItemQueueOptions.DefaultSubject;
+                    _configureQueue?.Invoke(queueOptions);
                 });
             });
 

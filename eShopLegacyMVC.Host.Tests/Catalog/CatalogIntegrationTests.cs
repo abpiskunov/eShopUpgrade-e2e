@@ -219,18 +219,18 @@ public sealed class CatalogIntegrationTests
         using var hostClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
         var (token, _) = await AntiforgeryTokenExtractor.FetchAsync(hostClient, "/catalog/create");
-        var uniqueName = $"real-{serviceBus.LeaseId}-{Guid.NewGuid():N}";
-        var form = CatalogFormData.BuildCreateForm(token, uniqueName, "real provider run", pictureFileName: $"{uniqueName}.png");
+        var uniqueMarker = $"real-{serviceBus.LeaseId}-{Guid.NewGuid():N}";
+        var form = CatalogFormData.BuildCreateForm(token, uniqueMarker, "real provider run", pictureFileName: $"{uniqueMarker}.png");
         var response = await hostClient.PostAsync("/catalog/create", new FormUrlEncodedContent(form));
         Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
 
         using var publishCts = new CancellationTokenSource(TimeSpan.FromSeconds(45));
-        var received = await ReceiveForLeaseAsync(receiver, serviceBus.LeaseId, uniqueName, publishCts.Token);
+        var received = await ReceiveForLeaseAsync(receiver, serviceBus.LeaseId, uniqueMarker, publishCts.Token);
         Assert.IsNotNull(received, "Expected Service Bus to contain the new catalog item snapshot.");
         try
         {
             using var document = JsonDocument.Parse(received!.Body);
-            Assert.AreEqual(uniqueName, document.RootElement.GetProperty("Name").GetString());
+            Assert.AreEqual(uniqueMarker, document.RootElement.GetProperty("Name").GetString());
             var persistedId = document.RootElement.GetProperty("Id").GetInt32();
 
             var dbOptions = new DbContextOptionsBuilder<CatalogDbContext>()
@@ -239,7 +239,7 @@ public sealed class CatalogIntegrationTests
             await using var context = new CatalogDbContext(dbOptions);
             var persisted = await context.CatalogItems.AsNoTracking()
                 .SingleAsync(i => i.Id == persistedId, publishCts.Token);
-            Assert.AreEqual(uniqueName, persisted.Name);
+            Assert.AreEqual(uniqueMarker, persisted.Name);
             Assert.AreEqual("real provider run", persisted.Description);
         }
         finally
@@ -269,14 +269,55 @@ public sealed class CatalogIntegrationTests
         using var hostClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
         var (token, _) = await AntiforgeryTokenExtractor.FetchAsync(hostClient, "/catalog/create");
-        var uniqueName = $"invalid-{serviceBus.LeaseId}-{Guid.NewGuid():N}";
-        var form = CatalogFormData.BuildCreateForm(token, string.Empty, "real provider run");
+        var uniqueMarker = $"invalid-{serviceBus.LeaseId}-{Guid.NewGuid():N}";
+        var form = CatalogFormData.BuildCreateForm(token, name: string.Empty, description: uniqueMarker);
         var response = await hostClient.PostAsync("/catalog/create", new FormUrlEncodedContent(form));
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, "Invalid payload should re-render the form.");
 
         using var publishCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        var received = await ReceiveForLeaseAsync(receiver, serviceBus.LeaseId, uniqueName, publishCts.Token);
+        var received = await ReceiveForLeaseAsync(receiver, serviceBus.LeaseId, uniqueMarker, publishCts.Token);
         Assert.IsNull(received, "Invalid create must not emit a Service Bus message.");
+    }
+
+    [TestMethod]
+    [TestCategory("Integration")]
+    public async Task Catalog_Create_WhenPublishFailsAgainstRealServiceBus_ShowsErrorOnDetails()
+    {
+        var serviceBus = HostIntegrationEnvironment.RequireServiceBus();
+        await using var catalogDatabase = new SqlServerTestDatabase("eshop_catalog");
+        await PrepareCatalogDatabaseAsync(catalogDatabase);
+
+        var missingQueue = $"{serviceBus.QueueName}-missing-{Guid.NewGuid():N}";
+        using var factory = new RealCatalogHostApplicationFactory(
+            catalogDatabase.ConnectionString,
+            serviceBus,
+            configureQueue: options => options.QueueName = missingQueue);
+        using var hostClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var (token, _) = await AntiforgeryTokenExtractor.FetchAsync(hostClient, "/catalog/create");
+        var uniqueName = $"publish-failure-{serviceBus.LeaseId}-{Guid.NewGuid():N}";
+        var response = await hostClient.PostAsync("/catalog/create", new FormUrlEncodedContent(
+            CatalogFormData.BuildCreateForm(token, uniqueName, "publish failure verification")));
+
+        Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
+        var location = response.Headers.Location?.OriginalString;
+        Assert.IsNotNull(location, "Publish failure should redirect to the details page.");
+        StringAssert.StartsWith(location!, "/catalog/details/", StringComparison.OrdinalIgnoreCase);
+
+        var dbOptions = new DbContextOptionsBuilder<CatalogDbContext>()
+            .UseSqlServer(catalogDatabase.ConnectionString)
+            .Options;
+        await using (var context = new CatalogDbContext(dbOptions))
+        {
+            var persisted = await context.CatalogItems.AsNoTracking()
+                .SingleAsync(item => item.Name == uniqueName);
+            Assert.AreEqual(uniqueName, persisted.Name);
+        }
+
+        var details = await hostClient.GetAsync(location);
+        details.EnsureSuccessStatusCode();
+        var html = await details.Content.ReadAsStringAsync();
+        StringAssert.Contains(html, "could not be published", "Failure message was not surfaced on the details page.");
     }
 
     [TestMethod]
@@ -382,7 +423,7 @@ public sealed class CatalogIntegrationTests
     private static async Task<ServiceBusReceivedMessage?> ReceiveForLeaseAsync(
         ServiceBusReceiver receiver,
         string resourceLease,
-        string uniqueName,
+        string uniqueMarker,
         CancellationToken cancellationToken)
     {
         var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(45);
@@ -398,11 +439,7 @@ public sealed class CatalogIntegrationTests
                 continue;
             }
 
-            using var document = JsonDocument.Parse(message.Body);
-            var name = document.RootElement.GetProperty("Name").GetString();
-            if (!string.IsNullOrEmpty(name) &&
-                name.IndexOf(resourceLease, StringComparison.OrdinalIgnoreCase) >= 0 &&
-                name.IndexOf(uniqueName, StringComparison.OrdinalIgnoreCase) >= 0)
+            if (MatchesRun(message, resourceLease, uniqueMarker))
             {
                 return message;
             }
@@ -411,6 +448,38 @@ public sealed class CatalogIntegrationTests
         }
 
         return null;
+    }
+
+    private static bool MatchesRun(ServiceBusReceivedMessage message, string resourceLease, string uniqueMarker)
+    {
+        using var document = JsonDocument.Parse(message.Body);
+        var root = document.RootElement;
+        return ContainsMarker(root, resourceLease) && ContainsMarker(root, uniqueMarker);
+    }
+
+    private static bool ContainsMarker(JsonElement root, string marker)
+    {
+        if (string.IsNullOrWhiteSpace(marker))
+        {
+            return false;
+        }
+
+        return Contains(root, "Name", marker) ||
+               Contains(root, "Description", marker) ||
+               Contains(root, "PictureFileName", marker) ||
+               Contains(root, "PictureUri", marker);
+    }
+
+    private static bool Contains(JsonElement root, string propertyName, string marker)
+    {
+        if (!root.TryGetProperty(propertyName, out var element) || element.ValueKind != JsonValueKind.String)
+        {
+            return false;
+        }
+
+        var value = element.GetString();
+        return !string.IsNullOrEmpty(value) &&
+               value.IndexOf(marker, StringComparison.OrdinalIgnoreCase) >= 0;
     }
 
     private static class AntiforgeryTokenExtractor
