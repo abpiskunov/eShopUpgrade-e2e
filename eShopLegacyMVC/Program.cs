@@ -10,7 +10,6 @@ using eShopLegacy.Common.Storage;
 using eShopLegacy.Utilities;
 using eShopLegacyMVC.Catalog;
 using eShopLegacyMVC.Controllers;
-using eShopLegacyMVC.Diagnostics;
 using eShopLegacyMVC.Identity;
 using eShopLegacyMVC.Session;
 using eShopLegacyMVC.Storage;
@@ -27,6 +26,8 @@ using Microsoft.Extensions.Logging;
 #nullable enable
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.Logging.AddJsonConsole(options => options.IncludeScopes = true);
 
 builder.Services.AddHealthChecks();
 
@@ -53,8 +54,6 @@ builder.Services.AddAntiforgery(options =>
     options.SuppressXFrameOptionsHeader = false;
 });
 
-builder.Services.Configure<DiagnosticsFailureProbeOptions>(builder.Configuration.GetSection("DiagnosticsFailureProbe"));
-
 builder.Services.Configure<RequestLocalizationOptions>(options =>
 {
     var culture = new CultureInfo("en-US");
@@ -73,16 +72,6 @@ var app = builder.Build();
 
 var localizationOptions = app.Services.GetRequiredService<IOptions<RequestLocalizationOptions>>().Value;
 
-app.UseDiagnosticsFailureProbe();
-
-if (!app.Environment.IsDevelopment())
-{
-    app.UseExceptionHandler("/error");
-    app.UseHsts();
-}
-
-app.UseHttpsRedirection();
-
 app.Use(async (context, next) =>
 {
     var activity = Activity.Current;
@@ -99,17 +88,35 @@ app.Use(async (context, next) =>
         ? "unknown-user-agent"
         : WebHelper.ResolveUserAgent(rawUserAgent) ?? "unknown-user-agent";
     var loggerFactory = context.RequestServices.GetRequiredService<ILoggerFactory>();
-    using (loggerFactory.CreateLogger("RequestContext").BeginScope(new Dictionary<string, object?>
+    var logger = loggerFactory.CreateLogger("RequestContext");
+    using (logger.BeginScope(new Dictionary<string, object?>
     {
         ["ActivityId"] = activity?.Id ?? context.TraceIdentifier,
         ["RequestInfo"] = $"{context.Request.Method} {context.Request.Path}{context.Request.QueryString}, {userAgent}"
     }))
     {
-        await next().ConfigureAwait(false);
+        var start = Stopwatch.GetTimestamp();
+        try
+        {
+            await next().ConfigureAwait(false);
+            logger.LogInformation("HTTP {Method} {Path} completed with {StatusCode} in {ElapsedMilliseconds}ms.",
+                context.Request.Method, context.Request.Path, context.Response.StatusCode,
+                Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        }
+        finally
+        {
+            started?.Stop();
+        }
     }
-
-    started?.Stop();
 });
+
+if (!app.Environment.IsDevelopment())
+{
+    app.UseExceptionHandler("/error");
+    app.UseHsts();
+}
+
+app.UseHttpsRedirection();
 
 app.UseStaticFiles();
 app.UseRequestLocalization(localizationOptions);
@@ -118,7 +125,8 @@ app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseSession();
-app.UseSessionMetadataInitialization();
+app.UseWhen(context => !context.Request.Path.Equals("/error", StringComparison.OrdinalIgnoreCase),
+    branch => branch.UseSessionMetadataInitialization());
 
 app.MapAreaControllerRoute(
     name: "admin",
@@ -346,11 +354,27 @@ static void ConfigureKeyEncryption(IHostEnvironment environment, IConfigurationS
 
 static bool TryConfigureCertificateEncryption(IConfigurationSection encryptionSection, IDataProtectionBuilder protectionBuilder)
 {
-    if (encryptionSection == null)
+    var certificate = LoadKeyCertificate(encryptionSection);
+    if (certificate is null)
     {
         return false;
     }
 
+    protectionBuilder.ProtectKeysWithCertificate(certificate);
+    var decryptionCertificates = new List<X509Certificate2> { certificate };
+    foreach (var previousSection in encryptionSection.GetSection("DecryptionCertificates").GetChildren())
+    {
+        var previous = LoadKeyCertificate(previousSection)
+            ?? throw new InvalidOperationException("Each data-protection decryption certificate must specify a path or thumbprint.");
+        decryptionCertificates.Add(previous);
+    }
+
+    protectionBuilder.UnprotectKeysWithAnyCertificate(decryptionCertificates.ToArray());
+    return true;
+}
+
+static X509Certificate2? LoadKeyCertificate(IConfigurationSection encryptionSection)
+{
     var certificatePath = encryptionSection.GetValue<string?>("CertificatePath");
     if (!string.IsNullOrWhiteSpace(certificatePath))
     {
@@ -361,16 +385,16 @@ static bool TryConfigureCertificateEncryption(IConfigurationSection encryptionSe
             throw new FileNotFoundException("DataProtection:KeyEncryption certificate file was not found.", resolvedPath);
         }
 
-        var storageFlags = OperatingSystem.IsWindows()
-            ? X509KeyStorageFlags.MachineKeySet | X509KeyStorageFlags.Exportable
-            : X509KeyStorageFlags.Exportable;
         var certificatePassword = encryptionSection.GetValue<string?>("CertificatePassword");
-        var certificate = string.IsNullOrWhiteSpace(certificatePassword)
-            ? new X509Certificate2(resolvedPath)
-            : new X509Certificate2(resolvedPath, certificatePassword, storageFlags);
+        var certificate = X509CertificateLoader.LoadPkcs12FromFile(
+            resolvedPath, certificatePassword, X509KeyStorageFlags.EphemeralKeySet);
 
-        protectionBuilder.ProtectKeysWithCertificate(certificate);
-        return true;
+        if (!certificate.HasPrivateKey)
+        {
+            throw new InvalidOperationException("The data-protection certificate must include its private key.");
+        }
+
+        return certificate;
     }
 
     var thumbprint = encryptionSection.GetValue<string?>("CertificateThumbprint");
@@ -386,11 +410,15 @@ static bool TryConfigureCertificateEncryption(IConfigurationSection encryptionSe
             throw new InvalidOperationException($"No certificate with thumbprint '{thumbprint}' was found in {storeLocation}/{storeName}.");
         }
 
-        protectionBuilder.ProtectKeysWithCertificate(certificates[0]);
-        return true;
+        if (!certificates[0].HasPrivateKey)
+        {
+            throw new InvalidOperationException("The data-protection certificate must include its private key.");
+        }
+
+        return certificates[0];
     }
 
-    return false;
+    return null;
 }
 
 public partial class Program;
