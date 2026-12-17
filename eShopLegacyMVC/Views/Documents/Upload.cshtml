@@ -1,0 +1,22 @@
+@{
+    ViewData["Title"] = "Upload documents";
+}
+
+<h1 class="mb-3">Upload documents</h1>
+
+<form asp-action="Upload" method="post" enctype="multipart/form-data">
+    <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+
+    <div class="mb-3">
+        <label for="documents" class="form-label">Select one or more documents</label>
+        <input class="form-control" type="file" id="documents" name="files" multiple />
+        <div class="form-text">Paths are normalized to basenames before upload.</div>
+    </div>
+
+    <button type="submit" class="btn btn-primary">Upload</button>
+    <a class="btn btn-secondary" asp-action="Index">Cancel</a>
+</form>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

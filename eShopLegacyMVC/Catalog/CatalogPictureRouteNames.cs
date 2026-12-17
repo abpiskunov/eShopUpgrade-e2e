@@ -2,5 +2,5 @@
 
 public static class CatalogPictureRouteNames
 {
-    public const string ItemPicture = "catalog-item-picture";
+    public const string GetPicRouteTemplate = "GetPicRouteTemplate";
 }
