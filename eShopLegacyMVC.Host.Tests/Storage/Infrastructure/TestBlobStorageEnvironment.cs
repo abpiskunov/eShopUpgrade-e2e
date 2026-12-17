@@ -1,31 +1,29 @@
 using System;
 using System.IO;
+using System.Text;
+using Azure;
+using Azure.Storage.Blobs;
 using eShopLegacy.Common.Storage;
 using eShopLegacy.Utilities.Storage;
-using Azure.Storage.Blobs;
-using Azure.Storage;
-using System.Text;
 
 namespace eShopLegacyMVC.Host.Tests.Storage.Infrastructure;
 
 internal sealed class TestBlobStorageEnvironment : IDisposable
 {
-    private const string FakeAccountKey = "C2lYjVYgZXcvbUQyYXBZc0Fna3VZd0p0T1VhRzZyWnY1Qmc1V1Y4dw==";
-
-    private readonly InMemoryBlobTransport _transport = new();
-    private readonly string _accountName = $"eshophost{Guid.NewGuid():N}";
+    private const string AccountName = "devstoreaccount1";
+    private readonly InMemoryBlobServer _server = new(AccountName);
 
     public TestBlobStorageEnvironment()
     {
         DocumentContainerName = $"documents-{Guid.NewGuid():N}";
         PictureContainerName = $"pictures-{Guid.NewGuid():N}";
-        ConnectionString = BuildConnectionString(_accountName);
+
+        _server.EnsureContainerExists(DocumentContainerName);
+        _server.EnsureContainerExists(PictureContainerName);
 
         DocumentStorage = CreateDocumentStorage(DocumentContainerName);
         PictureStorage = CreatePictureStorage(PictureContainerName);
     }
-
-    public string ConnectionString { get; }
 
     public string DocumentContainerName { get; }
 
@@ -51,6 +49,7 @@ internal sealed class TestBlobStorageEnvironment : IDisposable
 
     public void Dispose()
     {
+        _server.Dispose();
         GC.SuppressFinalize(this);
     }
 
@@ -58,11 +57,12 @@ internal sealed class TestBlobStorageEnvironment : IDisposable
     {
         var options = new DocumentBlobStorageOptions
         {
-            ConnectionString = ConnectionString,
+            ConnectionString = BuildConnectionString(),
             ContainerName = containerName
         };
 
         var containerClient = CreateContainerClient(containerName);
+        containerClient.CreateIfNotExists();
         var blobContainer = new AzureBlobContainer(containerClient);
         return new AzureBlobDocumentStorage(options, blobContainer);
     }
@@ -71,27 +71,34 @@ internal sealed class TestBlobStorageEnvironment : IDisposable
     {
         var options = new PictureBlobStorageOptions
         {
-            ConnectionString = ConnectionString,
+            ConnectionString = BuildConnectionString(),
             ContainerName = containerName
         };
 
         var containerClient = CreateContainerClient(containerName);
+        containerClient.CreateIfNotExists();
         var blobContainer = new AzureBlobContainer(containerClient);
         return new AzureBlobPictureStorage(options, blobContainer);
     }
 
     private BlobContainerClient CreateContainerClient(string containerName)
     {
-        var blobUri = new Uri($"https://{_accountName}.blob.core.windows.net/{containerName}");
-        var credential = new StorageSharedKeyCredential(_accountName, FakeAccountKey);
-        var options = new BlobClientOptions
+        var builder = new UriBuilder(_server.BlobEndpoint)
         {
-            Transport = _transport
+            Path = $"{AccountName}/{containerName}".TrimStart('/')
         };
 
-        return new BlobContainerClient(blobUri, credential, options);
+        var credential = new AzureSasCredential(_server.SasToken);
+        return new BlobContainerClient(builder.Uri, credential);
     }
 
-    private static string BuildConnectionString(string accountName) =>
-        $"DefaultEndpointsProtocol=https;AccountName={accountName};AccountKey={FakeAccountKey};BlobEndpoint=https://{accountName}.blob.core.windows.net/";
+    private string BuildConnectionString()
+    {
+        var builder = new UriBuilder(_server.BlobEndpoint)
+        {
+            Path = AccountName
+        };
+
+        return $"BlobEndpoint={builder.Uri};SharedAccessSignature={_server.SasToken}";
+    }
 }

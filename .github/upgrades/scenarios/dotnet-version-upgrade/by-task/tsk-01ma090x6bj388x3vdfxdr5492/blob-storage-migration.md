@@ -65,7 +65,7 @@ $docBase = "https://$($env:ESHOP_STORAGE_ACCOUNT).blob.core.windows.net/eshop-do
 $documents = Import-Csv .\documents-winners.csv
 foreach ($entry in $documents) {
     $encoded = [Uri]::EscapeDataString($entry.Name)
-    $destination = "$docBase/$encoded`?$($env:ESHOP_DOCS_SAS)"
+    $destination = "{0}/{1}?{2}" -f $docBase, $encoded, $env:ESHOP_DOCS_SAS
     azcopy copy $entry.FullName $destination --overwrite=ifSourceNewer --check-length=true
 }
 ```
@@ -86,7 +86,7 @@ $picBase = "https://$($env:ESHOP_STORAGE_ACCOUNT).blob.core.windows.net/eshop-pi
 $pictures = Import-Csv .\pictures-winners.csv
 foreach ($entry in $pictures) {
     $encoded = [Uri]::EscapeDataString($entry.Name)
-    $destination = "$picBase/$encoded`?$($env:ESHOP_PICS_SAS)"
+    $destination = "{0}/{1}?{2}" -f $picBase, $encoded, $env:ESHOP_PICS_SAS
     azcopy copy $entry.FullName $destination --overwrite=ifSourceNewer --check-length=true
 }
 ```
@@ -109,7 +109,8 @@ takes traffic.
      Export-Csv .\document-hashes.csv -NoTypeInformation
 
    $downloadRoot = Join-Path $env:TEMP "eshop-documents"
-   azcopy copy "$docBase?$($env:ESHOP_DOCS_SAS)" $downloadRoot --recursive
+   $containerUri = "{0}?{1}" -f $docBase, $env:ESHOP_DOCS_SAS
+   azcopy copy $containerUri $downloadRoot --recursive
    Get-ChildItem $downloadRoot -File |
      Get-FileHash -Algorithm SHA256 |
      Export-Csv .\document-hashes-after.csv -NoTypeInformation
@@ -129,20 +130,31 @@ without a successful HTTP round-trip.
 
 ## 6. Cutover and rollback plan
 
-1. Continue dual-writing to the UNC share until just before routing traffic to ASP.NET Core.
-2. Run a **final non-destructive sync** (steps 3–4) immediately before cutover so documents added
-   during the migration window land in the blobs, and capture a “post-sync” hash manifest.
+1. Keep the legacy host’s uploads active until just before routing traffic to ASP.NET Core so the
+   existing UNC share remains authoritative during verification.
+2. Run a **final non-destructive sync** (steps 3–4) immediately before cutover. Re-run duplicate
+   detection and regenerate the winners manifest so every basename added since the first snapshot
+   is reviewed again; do **not** reuse the earlier manifest. Refresh the blob containers afterward
+   and record a “post-sync” hash manifest. There is no dual-write path between the UNC share and
+   Blob, so pause document/catalog uploads while exporting this manifest and keep the share
+   read-only until the refreshed copy completes.
 3. Stop the legacy host’s document uploads only after Core is confirmed healthy. Keep the source
    share read-only until operators are confident no rollback is required.
 4. Rollback procedure:
    - Sync **forward** from the blob containers into a quarantine folder on the legacy share using
-     the read/write SAS issued earlier (`azcopy sync "$docBase?$sas" '\\fileserver\eshop\documents-rollback' --recursive`).
+     the read/write SAS issued earlier (let `$sas` hold that query string):
+
+     ```powershell
+     $docContainerWithSas = "{0}?{1}" -f $docBase, $sas
+     azcopy sync $docContainerWithSas '\\fileserver\eshop\documents-rollback' --recursive
+     ```
    - Validate hashes between the blob export and the quarantine folder to confirm Core-era uploads
      are preserved.
-   - Point the legacy host at the quarantine folder (or restore it over the production share),
-     then update the ASP.NET Core configuration back to the UNC path.
-   - When traffic swings forward again, repeat the forward sync from the live share so the blob
-     containers pick up anything created while legacy served traffic.
+   - Route traffic back to the legacy host while it serves the quarantine (or restored) share.
+     Leave the ASP.NET Core host configured for Blob storage; it remains offline during rollback
+     and is **not** re-pointed at the UNC share.
+   - When traffic swings forward again, first sync from the live share to the blob containers so
+     Core resumes with every change written while legacy handled traffic.
 
 Do not delete blobs or the original share during rollback—the adapters rely on overwrite semantics
 rather than deletions, and every sync remains additive.
