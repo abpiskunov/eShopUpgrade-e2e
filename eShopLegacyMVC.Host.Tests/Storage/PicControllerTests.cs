@@ -20,14 +20,14 @@ public class PicControllerTests
     {
         using var factory = new StorageHostApplicationFactory();
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-        await SeedDefaultPictureAsync(factory, "1.png");
+        var expectedBytes = await SeedDefaultPictureAsync(factory, "1.png");
 
         var response = await client.GetAsync("/items/1/pic");
 
         response.EnsureSuccessStatusCode();
         Assert.AreEqual("image/png", response.Content.Headers.ContentType?.MediaType);
         var bytes = await response.Content.ReadAsByteArrayAsync();
-        Assert.IsTrue(bytes.Length > 0);
+        CollectionAssert.AreEqual(expectedBytes, bytes);
     }
 
     [TestMethod]
@@ -69,15 +69,17 @@ public class PicControllerTests
         Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
-    private static async Task SeedDefaultPictureAsync(StorageHostApplicationFactory factory, string fileName)
+    private static async Task<byte[]> SeedDefaultPictureAsync(StorageHostApplicationFactory factory, string fileName)
     {
         var basePath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../.."));
         var absolutePath = Path.Combine(basePath, "eShopLegacyMVC.Legacy", "Pics", fileName);
 
         Assert.IsTrue(File.Exists(absolutePath), $"Expected legacy picture at {absolutePath}.");
 
-        await using var stream = File.OpenRead(absolutePath);
+        var bytes = await File.ReadAllBytesAsync(absolutePath);
+        await using var stream = new MemoryStream(bytes);
         await factory.Environment.UploadPictureAsync(fileName, "image/png", stream);
+        return bytes;
     }
 
     private sealed class EmptyCatalogService : ICatalogService

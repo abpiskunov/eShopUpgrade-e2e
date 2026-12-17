@@ -1,7 +1,7 @@
 using System;
-using eShopLegacy.Common.Storage;
 using eShopLegacyMVC.Host.Tests.Storage.Infrastructure;
 using eShopLegacyMVC.Services;
+using eShopLegacyMVC.Storage;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,11 +22,14 @@ internal sealed class StorageHostApplicationFactory : WebApplicationFactory<Prog
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
-        builder.ConfigureServices(services =>
+        builder.ConfigureServices((context, services) =>
         {
             services.AddSingleton(Environment);
-            services.AddSingleton<IDocumentStorage>(Environment.DocumentStorage);
-            services.AddSingleton<IPictureStorage>(Environment.PictureStorage);
+            services.AddStorageModule(context.Configuration, options =>
+            {
+                options.DocumentStorageFactory = _ => Environment.DocumentStorage;
+                options.PictureStorageFactory = _ => Environment.PictureStorage;
+            });
             services.AddSingleton<ICatalogService, CatalogServiceMock>();
 
             _configureServices?.Invoke(services);

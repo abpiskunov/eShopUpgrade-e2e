@@ -23,6 +23,11 @@ namespace eShopLegacy.Utilities.Storage
             _containerClient = new BlobContainerClient(options.ConnectionString, options.ContainerName);
         }
 
+        public AzureBlobContainer(BlobContainerClient containerClient)
+        {
+            _containerClient = containerClient ?? throw new ArgumentNullException(nameof(containerClient));
+        }
+
         public async Task EnsureCreatedAsync(CancellationToken cancellationToken)
         {
             if (_initialized)

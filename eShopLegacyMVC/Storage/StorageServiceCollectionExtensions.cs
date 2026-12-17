@@ -31,6 +31,11 @@ public static class StorageServiceCollectionExtensions
 
         services.AddSingleton(provider =>
         {
+            if (moduleOptions.DocumentStorageFactory is not null)
+            {
+                return moduleOptions.DocumentStorageFactory(provider);
+            }
+
             var options = BindOptions<DocumentBlobStorageOptions>(
                 configuration,
                 DocumentsSectionName,
@@ -41,6 +46,11 @@ public static class StorageServiceCollectionExtensions
 
         services.AddSingleton(provider =>
         {
+            if (moduleOptions.PictureStorageFactory is not null)
+            {
+                return moduleOptions.PictureStorageFactory(provider);
+            }
+
             var options = BindOptions<PictureBlobStorageOptions>(
                 configuration,
                 PicturesSectionName,

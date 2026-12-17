@@ -2,10 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using eShopLegacy.Common.Storage;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 
@@ -45,12 +47,20 @@ public sealed class DocumentsController : Controller
         try
         {
             var download = await _documentStorage.DownloadAsync(filename, cancellationToken);
-            HttpContext.Response.RegisterForDispose(download);
+            if (!TryRegisterForDispose(download))
+            {
+                HttpContext.Response.RegisterForDispose(download);
+            }
             return File(download.Content, download.ContentType, download.FileName);
         }
         catch (FileNotFoundException)
         {
             return NotFound();
+        }
+        catch (InvalidOperationException ex)
+        {
+            _logger.LogWarning(ex, "Rejected document download.");
+            return BadRequest(ex.Message);
         }
     }
 
@@ -105,5 +115,30 @@ public sealed class DocumentsController : Controller
                 await stream.DisposeAsync();
             }
         }
+    }
+
+    [HttpPost("/Documents/UploadDocument")]
+    [ValidateAntiForgeryToken]
+    public Task<IActionResult> UploadDocument(List<IFormFile>? files, CancellationToken cancellationToken) =>
+        Upload(files, cancellationToken);
+
+    private bool TryRegisterForDispose(IDisposable disposable)
+    {
+        var responseBodyFeature = HttpContext.Features.Get<IHttpResponseBodyFeature>();
+        if (responseBodyFeature is null)
+        {
+            return false;
+        }
+
+        var registerMethod = responseBodyFeature
+            .GetType()
+            .GetMethod("RegisterForDispose", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, binder: null, types: new[] { typeof(IDisposable) }, modifiers: null);
+        if (registerMethod is null)
+        {
+            return false;
+        }
+
+        registerMethod.Invoke(responseBodyFeature, new object[] { disposable });
+        return true;
     }
 }

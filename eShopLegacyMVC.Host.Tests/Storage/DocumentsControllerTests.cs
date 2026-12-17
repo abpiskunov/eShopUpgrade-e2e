@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Pipelines;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -12,6 +13,7 @@ using AngleSharp.Html.Parser;
 using eShopLegacy.Common.Storage;
 using eShopLegacyMVC.Controllers;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -57,6 +59,42 @@ public class DocumentsControllerTests
     }
 
     [TestMethod]
+    public async Task Download_InvalidNameReturnsBadRequest()
+    {
+        using var factory = new StorageHostApplicationFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var response = await client.GetAsync("/documents/download?filename=../secret.txt");
+
+        Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task Download_MissingBlobReturnsNotFound()
+    {
+        using var factory = new StorageHostApplicationFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var response = await client.GetAsync("/documents/download?filename=missing.txt");
+
+        Assert.AreEqual(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task Download_ReturnsStoredContentType()
+    {
+        using var factory = new StorageHostApplicationFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        await UploadDocumentsAsync(client, new TestFile("files", "alpha.txt", "application/pdf", "payload"));
+
+        var response = await client.GetAsync("/documents/download?filename=alpha.txt");
+        response.EnsureSuccessStatusCode();
+
+        Assert.AreEqual("application/pdf", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [TestMethod]
     public async Task Upload_InvalidPathShowsValidationMessage()
     {
         using var factory = new StorageHostApplicationFactory();
@@ -68,6 +106,20 @@ public class DocumentsControllerTests
         Assert.AreEqual(HttpStatusCode.OK, result.StatusCode);
         var html = await result.Content.ReadAsStringAsync();
         StringAssert.Contains(html, "Path traversal segments");
+    }
+
+    [TestMethod]
+    public async Task Upload_LegacyRouteRemainsAvailable()
+    {
+        using var factory = new StorageHostApplicationFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        await UploadDocumentsAsync(client, "/Documents/UploadDocument", new TestFile("files", "legacy.txt", "text/plain", "legacy"));
+
+        var response = await client.GetAsync("/documents");
+        response.EnsureSuccessStatusCode();
+        var html = await response.Content.ReadAsStringAsync();
+        CollectionAssert.Contains(ExtractDocumentNames(html).ToArray(), "legacy.txt");
     }
 
     [TestMethod]
@@ -90,13 +142,40 @@ public class DocumentsControllerTests
         Assert.IsTrue(storage.CapturedToken.IsCancellationRequested);
     }
 
-    private static async Task UploadDocumentsAsync(HttpClient client, params TestFile[] files)
+    [TestMethod]
+    public async Task Download_RegistersDownloadForDisposal()
     {
-        var response = await PostUploadAsync(client, expectRedirect: true, files);
+        var download = new StoredFileDownload("report.txt", "text/plain", new MemoryStream(Encoding.UTF8.GetBytes("payload")));
+        var storage = new DownloadingDocumentStorage(download);
+        var controller = new DocumentsController(storage, NullLogger<DocumentsController>.Instance)
+        {
+            ControllerContext = new ControllerContext { HttpContext = CreateHttpContext() }
+        };
+
+        var result = await controller.Download("report.txt", CancellationToken.None);
+
+        Assert.IsInstanceOfType<FileStreamResult>(result);
+        var feature = (TrackingResponseBodyFeature)controller.HttpContext.Features.Get<IHttpResponseBodyFeature>()!;
+        Assert.IsTrue(feature.Registered.Contains(download));
+        foreach (var disposable in feature.Registered)
+        {
+            disposable.Dispose();
+        }
+    }
+
+    private static Task UploadDocumentsAsync(HttpClient client, params TestFile[] files) =>
+        UploadDocumentsAsync(client, "/documents/upload", files);
+
+    private static async Task UploadDocumentsAsync(HttpClient client, string path, params TestFile[] files)
+    {
+        var response = await PostUploadAsync(client, path, expectRedirect: true, files);
         Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
     }
 
-    private static async Task<HttpResponseMessage> PostUploadAsync(HttpClient client, bool expectRedirect, params TestFile[] files)
+    private static Task<HttpResponseMessage> PostUploadAsync(HttpClient client, bool expectRedirect, params TestFile[] files) =>
+        PostUploadAsync(client, "/documents/upload", expectRedirect, files);
+
+    private static async Task<HttpResponseMessage> PostUploadAsync(HttpClient client, string path, bool expectRedirect, params TestFile[] files)
     {
         var token = await AntiForgeryTokenExtractor.ExtractAsync(client, "/documents/upload");
         using var form = new MultipartFormDataContent();
@@ -110,7 +189,7 @@ public class DocumentsControllerTests
         }
 
         form.Add(new StringContent(token), "__RequestVerificationToken");
-        var response = await client.PostAsync("/documents/upload", form);
+        var response = await client.PostAsync(path, form);
         if (expectRedirect)
         {
             Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
@@ -197,5 +276,72 @@ public class DocumentsControllerTests
             Disposed = true;
             base.Dispose(disposing);
         }
+    }
+
+    private static DefaultHttpContext CreateHttpContext()
+    {
+        var context = new DefaultHttpContext();
+        context.Features.Set<IHttpResponseBodyFeature>(new TrackingResponseBodyFeature());
+        return context;
+    }
+
+    private sealed class DownloadingDocumentStorage : IDocumentStorage
+    {
+        private readonly StoredFileDownload _download;
+
+        public DownloadingDocumentStorage(StoredFileDownload download) => _download = download;
+
+        public Task<IReadOnlyList<string>> ListAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
+
+        public Task UploadAsync(IEnumerable<NamedStreamUpload> files, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<StoredFileDownload> DownloadAsync(string fileName, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_download);
+    }
+
+    private sealed class TrackingResponseBodyFeature : IHttpResponseBodyFeature
+    {
+        private readonly MemoryStream _stream = new();
+        private readonly PipeWriter _writer;
+
+        public TrackingResponseBodyFeature()
+        {
+            _writer = PipeWriter.Create(_stream, new StreamPipeWriterOptions(leaveOpen: true));
+        }
+
+        public List<IDisposable> Registered { get; } = new();
+
+        public Stream Stream => _stream;
+
+        public PipeWriter Writer => _writer;
+
+        public void DisableBuffering()
+        {
+        }
+
+        public Task SendFileAsync(string path, long offset, long? count, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task StartAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task CompleteAsync() => Task.CompletedTask;
+
+        public void Dispose() => _stream.Dispose();
+
+        public void RegisterForDispose(IDisposable disposable) => Registered.Add(disposable);
+
+        public void RegisterForDisposeAsync(IAsyncDisposable disposable) =>
+            Registered.Add(new AsyncDisposableWrapper(disposable));
+    }
+
+    private sealed class AsyncDisposableWrapper : IDisposable
+    {
+        private readonly IAsyncDisposable _inner;
+
+        public AsyncDisposableWrapper(IAsyncDisposable inner) => _inner = inner;
+
+        public void Dispose() => _inner.DisposeAsync().AsTask().GetAwaiter().GetResult();
     }
 }

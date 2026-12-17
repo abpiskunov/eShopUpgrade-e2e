@@ -33,7 +33,8 @@ semantics, never deletes source files, and keeps picture routing compatible with
 
 Create two private containers in the target storage account (example names:
 `eshop-documents` and `eshop-pictures`). Grant the migration operator short-lived SAS tokens or
-scoped access keys with **write** permissions only. Store the permanent connection strings in
+scoped access keys with **read and write** permissions so verification downloads and rollback
+syncs can execute. Store the permanent connection strings in
 Key Vault or user-secrets and map them to:
 
 ```jsonc
@@ -55,13 +56,17 @@ Key Vault references instead.
 ## 3. Copy documents
 
 Use `AzCopy` (v10+) so every transfer goes over HTTPS and can resume. The adapters flatten paths
-to basenames, so iterate the share and upload each leaf file with its name:
+to basenames, so drive the copy from the duplicate-reviewed manifest instead of the live share.
+After completing step 1, export a `documents-winners.csv` file (columns: `Name`, `FullName`) that
+contains exactly one row per basename and points to the approved source path. Then:
 
 ```powershell
-$docDest = "https://$($env:ESHOP_STORAGE_ACCOUNT).blob.core.windows.net/eshop-documents?$env:ESHOP_DOCS_SAS"
-Get-ChildItem '\\fileserver\eshop\documents' -File -Recurse | ForEach-Object {
-    $name = $_.Name
-    azcopy copy $_.FullName "$docDest/$name" --overwrite=ifSourceNewer --check-length=true
+$docBase = "https://$($env:ESHOP_STORAGE_ACCOUNT).blob.core.windows.net/eshop-documents"
+$documents = Import-Csv .\documents-winners.csv
+foreach ($entry in $documents) {
+    $encoded = [Uri]::EscapeDataString($entry.Name)
+    $destination = "$docBase/$encoded`?$($env:ESHOP_DOCS_SAS)"
+    azcopy copy $entry.FullName $destination --overwrite=ifSourceNewer --check-length=true
 }
 ```
 
@@ -71,14 +76,18 @@ can match it to the duplicate-basename decision from step 1.
 
 ## 4. Copy pictures and default assets
 
-Pictures follow the same pattern but run against the `eshop-pictures` container. Copy the entire
-`Pics/` directory, then stage any custom catalog images that operators maintain outside of source
-control.
+Pictures follow the same manifest-driven pattern but run against the `eshop-pictures` container.
+Include the default assets (`dummy.png`, `1.png`–`12.png`) and any catalog customizations in a
+`pictures-winners.csv` file, then replay it through AzCopy so duplicate/default selections remain
+auditable.
 
 ```powershell
-$picDest = "https://$($env:ESHOP_STORAGE_ACCOUNT).blob.core.windows.net/eshop-pictures?$env:ESHOP_PICS_SAS"
-Get-ChildItem '\\fileserver\eshop\Pics' -File | ForEach-Object {
-    azcopy copy $_.FullName "$picDest/$($_.Name)" --overwrite=ifSourceNewer --check-length=true
+$picBase = "https://$($env:ESHOP_STORAGE_ACCOUNT).blob.core.windows.net/eshop-pictures"
+$pictures = Import-Csv .\pictures-winners.csv
+foreach ($entry in $pictures) {
+    $encoded = [Uri]::EscapeDataString($entry.Name)
+    $destination = "$picBase/$encoded`?$($env:ESHOP_PICS_SAS)"
+    azcopy copy $entry.FullName $destination --overwrite=ifSourceNewer --check-length=true
 }
 ```
 
@@ -98,9 +107,12 @@ takes traffic.
    Get-ChildItem '\\fileserver\eshop\documents' -File |
      Get-FileHash -Algorithm SHA256 |
      Export-Csv .\document-hashes.csv -NoTypeInformation
-   # After upload:
-   az storage blob directory download ... --include-metadata --recursive
-   Get-ChildItem .\downloaded-docs -File | Get-FileHash -Algorithm SHA256
+
+   $downloadRoot = Join-Path $env:TEMP "eshop-documents"
+   azcopy copy "$docBase?$($env:ESHOP_DOCS_SAS)" $downloadRoot --recursive
+   Get-ChildItem $downloadRoot -File |
+     Get-FileHash -Algorithm SHA256 |
+     Export-Csv .\document-hashes-after.csv -NoTypeInformation
    ```
 
 3. **HTTP verification:** Use `curl`/`Invoke-WebRequest` against the blob endpoints or the ASP.NET
@@ -119,13 +131,21 @@ without a successful HTTP round-trip.
 
 1. Continue dual-writing to the UNC share until just before routing traffic to ASP.NET Core.
 2. Run a **final non-destructive sync** (steps 3–4) immediately before cutover so documents added
-   during the migration window land in the blobs.
+   during the migration window land in the blobs, and capture a “post-sync” hash manifest.
 3. Stop the legacy host’s document uploads only after Core is confirmed healthy. Keep the source
    share read-only until operators are confident no rollback is required.
-4. Rollback procedure: point the ASP.NET Core host back at the UNC share snapshot, re-run the last
-   AzCopy sync into a **new** staging container, validate hashes, then switch configuration to the
-   staging container. Do not delete blobs or the original share during rollback—the adapters rely
-   on overwrite semantics rather than deletions.
+4. Rollback procedure:
+   - Sync **forward** from the blob containers into a quarantine folder on the legacy share using
+     the read/write SAS issued earlier (`azcopy sync "$docBase?$sas" '\\fileserver\eshop\documents-rollback' --recursive`).
+   - Validate hashes between the blob export and the quarantine folder to confirm Core-era uploads
+     are preserved.
+   - Point the legacy host at the quarantine folder (or restore it over the production share),
+     then update the ASP.NET Core configuration back to the UNC path.
+   - When traffic swings forward again, repeat the forward sync from the live share so the blob
+     containers pick up anything created while legacy served traffic.
+
+Do not delete blobs or the original share during rollback—the adapters rely on overwrite semantics
+rather than deletions, and every sync remains additive.
 
 This plan keeps both hosts compatible during the side-by-side window while giving operators a
 repeatable, audited migration script.
