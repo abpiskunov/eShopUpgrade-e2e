@@ -1,97 +1,143 @@
 using System;
-using System.Data.Entity;
-using System.Data.Entity.Core.Metadata.Edm;
-using System.Data.Entity.Infrastructure;
-using System.Linq;
-using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using eShopLegacy.Catalog.Infrastructure;
+using eShopLegacy.Catalog.Seeding;
 using eShopLegacyMVC.Models;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace eShopLegacyMVC.Test.Models
+namespace eShopLegacyMVC.Test.Models;
+
+[TestClass]
+public sealed class CatalogDbContextTests
 {
-    [TestClass]
-    public class CatalogDBContextTest
+    [TestMethod]
+    public async Task SavingCatalogItem_PersistsRelationshipsAsync()
     {
-        [TestMethod]
-        public void CatalogDBContext_HasDbSetForCatalogItems()
+        using var fixture = new SqliteCatalogDbContextFixture();
+        await using var context = fixture.CreateContext();
+        context.CatalogBrands.Add(new CatalogBrand { Id = 10, Brand = "Contoso" });
+        context.CatalogTypes.Add(new CatalogType { Id = 20, Type = "Posters" });
+        await context.SaveChangesAsync();
+
+        context.CatalogItems.Add(new CatalogItem
         {
-            // Arrange & Act
-            using (var context = new InMemoryCatalogDBContext())
-            {
-                // Assert
-                Assert.IsNotNull(context.CatalogItems);
-            }
+            Name = "Poster",
+            Price = 9.99m,
+            CatalogBrandId = 10,
+            CatalogTypeId = 20,
+            PictureFileName = "poster.png"
+        });
+        await context.SaveChangesAsync();
+
+        var stored = await context.CatalogItems.AsNoTracking().SingleAsync();
+        Assert.AreEqual(10, stored.CatalogBrandId);
+        Assert.AreEqual(20, stored.CatalogTypeId);
+        Assert.AreEqual("poster.png", stored.PictureFileName);
+    }
+
+    [TestMethod]
+    public async Task DeletingBrand_CascadesToCatalogItemsAsync()
+    {
+        using var fixture = new SqliteCatalogDbContextFixture();
+        await using var context = fixture.CreateContext();
+        context.CatalogBrands.Add(new CatalogBrand { Id = 11, Brand = "Fabrikam" });
+        context.CatalogTypes.Add(new CatalogType { Id = 30, Type = "Accessories" });
+        context.CatalogItems.Add(new CatalogItem
+        {
+            Name = "Bag",
+            Price = 49.99m,
+            CatalogBrandId = 11,
+            CatalogTypeId = 30,
+            PictureFileName = "bag.png"
+        });
+        await context.SaveChangesAsync();
+
+        var brand = await context.CatalogBrands.SingleAsync(b => b.Id == 11);
+        context.CatalogBrands.Remove(brand);
+        await context.SaveChangesAsync();
+
+        Assert.AreEqual(0, await context.CatalogItems.CountAsync());
+    }
+
+    [TestMethod]
+    public void ModelConfig_EnforcesPrecisionAndIgnoresPictureUri()
+    {
+        using var fixture = new SqliteCatalogDbContextFixture();
+        using var context = fixture.CreateContext();
+        var entity = context.Model.FindEntityType(typeof(CatalogItem));
+        Assert.IsNotNull(entity);
+        var price = entity!.FindProperty(nameof(CatalogItem.Price));
+        Assert.IsNotNull(price);
+        Assert.AreEqual(18, price!.GetPrecision());
+        Assert.AreEqual(2, price.GetScale());
+        Assert.IsNull(entity.FindProperty(nameof(CatalogItem.PictureUri)));
+    }
+
+    [TestMethod]
+    public void ModelConfig_UsesLegacySchemaNames()
+    {
+        using var fixture = new SqliteCatalogDbContextFixture();
+        using var context = fixture.CreateContext();
+        Assert.AreEqual("dbo", context.Model.GetDefaultSchema());
+        Assert.AreEqual("Catalog", context.Model.FindEntityType(typeof(CatalogItem))?.GetTableName());
+        Assert.AreEqual("CatalogBrand", context.Model.FindEntityType(typeof(CatalogBrand))?.GetTableName());
+        Assert.AreEqual("CatalogType", context.Model.FindEntityType(typeof(CatalogType))?.GetTableName());
+    }
+
+    private sealed class SqliteCatalogDbContextFixture : IDisposable
+    {
+        private readonly SqliteConnection _connection;
+
+        public SqliteCatalogDbContextFixture()
+        {
+            _connection = new SqliteConnection("Data Source=:memory:");
+            _connection.Open();
         }
 
-        [TestMethod]
-        public void CatalogDBContext_HasDbSetForCatalogBrands()
+        public CatalogDbContext CreateContext()
         {
-            // Arrange & Act
-            using (var context = new InMemoryCatalogDBContext())
-            {
-                // Assert
-                Assert.IsNotNull(context.CatalogBrands);
-            }
+            var options = new DbContextOptionsBuilder<CatalogDbContext>()
+                .UseSqlite(_connection)
+                .Options;
+            var context = new CatalogDbContext(options);
+            context.Database.EnsureCreated();
+            CatalogSequenceValueSourceRegistry.Set(context, new InMemorySequenceValueSource());
+            return context;
         }
 
-        [TestMethod]
-        public void CatalogDBContext_HasDbSetForCatalogTypes()
+        public void Dispose()
         {
-            // Arrange & Act
-            using (var context = new InMemoryCatalogDBContext())
-            {
-                // Assert
-                Assert.IsNotNull(context.CatalogTypes);
-            }
-        }        [TestMethod]
-        public void CatalogDBContext_ModelCreation_DoesNotThrow()
-        {
-            // Arrange & Act & Assert
-            // This test simply verifies that model creation doesn't throw exceptions
-            using (var context = new InMemoryCatalogDBContext())
-            {
-                // If the model is configured correctly, creating the context will not throw
-                Assert.IsNotNull(context);
-            }
+            _connection.Dispose();
         }
-        
-        [TestMethod]
-        public void CatalogDBContext_OnModelCreating_ConfiguresEntityRelationships()
+
+        private sealed class InMemorySequenceValueSource : ICatalogSequenceValueSource
         {
-            // This is a simplified test that just verifies basic model configuration
-            // without relying on specific EF metadata APIs which might differ between versions
-            using (var context = new InMemoryCatalogDBContext())
+            private readonly Dictionary<string, int> _values = new(StringComparer.OrdinalIgnoreCase);
+
+            public int GetNext(DatabaseFacade database, string sequenceName)
             {
-                // Setup test data
-                var brand = new CatalogBrand { Id = 1, Brand = "Test Brand" };
-                var type = new CatalogType { Id = 1, Type = "Test Type" };
-                var item = new CatalogItem { 
-                    Id = 1, 
-                    Name = "Test Item",
-                    CatalogBrandId = brand.Id,
-                    CatalogTypeId = type.Id
-                };
-                
-                // This would throw if the model wasn't set up correctly
-                // Just checking that we can access relationships between these entities
-                Assert.AreEqual(brand.Id, item.CatalogBrandId);
-                Assert.AreEqual(type.Id, item.CatalogTypeId);
+                lock (_values)
+                {
+                    if (_values.TryGetValue(sequenceName, out var current))
+                    {
+                        current++;
+                        _values[sequenceName] = current;
+                        return current;
+                    }
+
+                    _values[sequenceName] = 1;
+                    return 1;
+                }
             }
-        }
-    }    // A test-specific implementation of CatalogDBContext that avoids hitting the database
-    public class InMemoryCatalogDBContext : CatalogDBContext
-    {
-        public InMemoryCatalogDBContext() : base()
-        {
-            // Disable database initialization for tests
-            Database.SetInitializer<InMemoryCatalogDBContext>(null);
-        }
-        
-        // Override SaveChanges to avoid hitting the database during tests
-        public override int SaveChanges()
-        {
-            // No-op for tests
-            return 0;
+
+            public Task<int> GetNextAsync(DatabaseFacade database, string sequenceName, CancellationToken cancellationToken = default) =>
+                Task.FromResult(GetNext(database, sequenceName));
         }
     }
 }
