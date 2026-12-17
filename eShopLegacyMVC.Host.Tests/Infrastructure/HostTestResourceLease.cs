@@ -11,6 +11,17 @@ internal static class HostTestResourceLease
 
     internal static string Require()
     {
+        var lease = TryGet();
+        if (string.IsNullOrEmpty(lease))
+        {
+            throw new InvalidOperationException($"Set {VariableName} to a unique identifier (for example, eshop-ci-20240201-01) before running host regressions.");
+        }
+
+        return lease!;
+    }
+
+    internal static string? TryGet()
+    {
         if (!string.IsNullOrEmpty(_cached))
         {
             return _cached!;
@@ -19,7 +30,7 @@ internal static class HostTestResourceLease
         var provided = Environment.GetEnvironmentVariable(VariableName)?.Trim();
         if (string.IsNullOrEmpty(provided))
         {
-            throw new InvalidOperationException($"Set {VariableName} to a unique identifier (for example, eshop-ci-20240201-01) before running host regressions.");
+            return null;
         }
 
         if (provided.Length is < 6 or > 64 || provided.Any(c => !AllowedCharacters.Contains(c)))

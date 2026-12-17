@@ -34,7 +34,7 @@ internal abstract class HostApplicationFactoryBase : WebApplicationFactory<Progr
     {
         if (_sessionDatabase is null)
         {
-            _sessionDatabase = new SqlServerTestDatabase();
+            _sessionDatabase = CreateSessionDatabase();
             _sessionDatabase.InitializeAsync().GetAwaiter().GetResult();
             var tableManager = new SqlServerCacheTableManager();
             tableManager.CreateAsync(_sessionDatabase.ConnectionString, SessionSchemaName, SessionTableName)
@@ -164,6 +164,8 @@ internal abstract class HostApplicationFactoryBase : WebApplicationFactory<Progr
             options.IdleTimeout = TimeSpan.FromMinutes(20);
         });
     }
+
+    protected virtual SqlServerTestDatabase CreateSessionDatabase() => new();
 
     private static void RemoveHostedService<THostedService>(IServiceCollection services)
         where THostedService : class, IHostedService

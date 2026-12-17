@@ -28,7 +28,9 @@ internal sealed class AzureBlobStorageEnvironment : IBlobStorageTestEnvironment
         _pictureContainerClient = new BlobContainerClient(ConnectionString, PictureContainerName);
 
         _documentContainerClient.CreateIfNotExists();
+        Log($"Provisioned document container '{DocumentContainerName}'.");
         _pictureContainerClient.CreateIfNotExists();
+        Log($"Provisioned picture container '{PictureContainerName}'.");
 
         DocumentStorage = new AzureBlobDocumentStorage(new DocumentBlobStorageOptions
         {
@@ -84,8 +86,15 @@ internal sealed class AzureBlobStorageEnvironment : IBlobStorageTestEnvironment
 
     public void Dispose()
     {
-        _documentContainerClient.DeleteIfExists();
-        _pictureContainerClient.DeleteIfExists();
+        var docDeleted = _documentContainerClient.DeleteIfExists();
+        Log($"Deleted document container '{DocumentContainerName}' (removed: {docDeleted.Value}).");
+        var picDeleted = _pictureContainerClient.DeleteIfExists();
+        Log($"Deleted picture container '{PictureContainerName}' (removed: {picDeleted.Value}).");
         GC.SuppressFinalize(this);
+    }
+
+    private static void Log(string message)
+    {
+        Console.WriteLine($"[AzureBlobStorageEnvironment] {message}");
     }
 }

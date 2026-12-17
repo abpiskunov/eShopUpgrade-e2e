@@ -29,6 +29,8 @@ namespace eShopLegacyMVC.Host.Tests.Catalog;
 [TestClass]
 public sealed class CatalogIntegrationTests
 {
+    public TestContext TestContext { get; set; } = default!;
+
     [TestMethod]
     public async Task Catalog_EditPost_UpdatesItemAndRedirectsToIndex()
     {
@@ -208,6 +210,7 @@ public sealed class CatalogIntegrationTests
         var serviceBus = HostIntegrationEnvironment.RequireServiceBus();
         await using var catalogDatabase = new SqlServerTestDatabase("eshop_catalog");
         await PrepareCatalogDatabaseAsync(catalogDatabase);
+        Log($"[Catalog_Create_WithRealProviders_PublishesAndPersists] lease={serviceBus.LeaseId}, queue={serviceBus.QueueName}");
 
         await using var client = new ServiceBusClient(serviceBus.ConnectionString);
         await using var receiver = client.CreateReceiver(serviceBus.QueueName, new ServiceBusReceiverOptions
@@ -229,9 +232,13 @@ public sealed class CatalogIntegrationTests
         Assert.IsNotNull(received, "Expected Service Bus to contain the new catalog item snapshot.");
         try
         {
+            Assert.AreEqual(CatalogItemQueueOptions.DefaultSubject, received!.Subject, "Unexpected queue subject.");
+            Assert.AreEqual("application/json", received.ContentType, true, CultureInfo.InvariantCulture);
             using var document = JsonDocument.Parse(received!.Body);
             Assert.AreEqual(uniqueMarker, document.RootElement.GetProperty("Name").GetString());
             var persistedId = document.RootElement.GetProperty("Id").GetInt32();
+            Assert.IsTrue(received.ApplicationProperties.TryGetValue("catalogItemId", out var catalogItemId), "Missing catalogItemId application property.");
+            Assert.AreEqual(persistedId, Convert.ToInt32(catalogItemId, CultureInfo.InvariantCulture), "catalogItemId property did not match SQL record.");
 
             var dbOptions = new DbContextOptionsBuilder<CatalogDbContext>()
                 .UseSqlServer(catalogDatabase.ConnectionString)
@@ -241,6 +248,7 @@ public sealed class CatalogIntegrationTests
                 .SingleAsync(i => i.Id == persistedId, publishCts.Token);
             Assert.AreEqual(uniqueMarker, persisted.Name);
             Assert.AreEqual("real provider run", persisted.Description);
+            Log($"[ServiceBusReceipt] queue={serviceBus.QueueName}, lease={serviceBus.LeaseId}, subject={received.Subject}, contentType={received.ContentType}, catalogItemId={persistedId}");
         }
         finally
         {
@@ -430,9 +438,17 @@ public sealed class CatalogIntegrationTests
         while (!cancellationToken.IsCancellationRequested && DateTimeOffset.UtcNow < deadline)
         {
             var remaining = deadline - DateTimeOffset.UtcNow;
-            var message = await receiver.ReceiveMessageAsync(
-                remaining > TimeSpan.FromSeconds(5) ? TimeSpan.FromSeconds(5) : remaining,
-                cancellationToken);
+            ServiceBusReceivedMessage? message;
+            try
+            {
+                message = await receiver.ReceiveMessageAsync(
+                    remaining > TimeSpan.FromSeconds(5) ? TimeSpan.FromSeconds(5) : remaining,
+                    cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return null;
+            }
 
             if (message is null)
             {
@@ -553,4 +569,6 @@ public sealed class CatalogIntegrationTests
         await database.InitializeAsync();
         await database.ExecuteAsync(CatalogSchemaScripts.Deployment);
     }
+
+    private void Log(string message) => TestContext?.WriteLine(message);
 }

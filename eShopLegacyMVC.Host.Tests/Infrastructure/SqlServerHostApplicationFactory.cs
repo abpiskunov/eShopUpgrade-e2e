@@ -1,4 +1,5 @@
 using System;
+using eShopLegacyMVC.Host.Tests.Session;
 using eShopLegacyMVC.Identity;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
@@ -62,4 +63,6 @@ internal sealed class SqlServerHostApplicationFactory : HostApplicationFactoryBa
         var db = scope.ServiceProvider.GetRequiredService<LegacyIdentityDbContext>();
         db.Database.EnsureCreated();
     }
+
+    protected override SqlServerTestDatabase CreateSessionDatabase() => new(requireLease: false);
 }

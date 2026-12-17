@@ -15,6 +15,8 @@ namespace eShopLegacy.ProviderIntegrationTests;
 [TestCategory("Integration")]
 public sealed class AzureBlobIntegrationTests
 {
+    public TestContext TestContext { get; set; } = default!;
+
     [TestMethod]
     public async Task DocumentStorage_RoundTripsBytesAndOverwrite()
     {
@@ -30,6 +32,7 @@ public sealed class AzureBlobIntegrationTests
         var storage = new AzureBlobDocumentStorage(options);
         var name = $"integration-{settings.ResourceLease}-{Guid.NewGuid():N}.txt";
         var overwritePayload = "second";
+        Log($"[DocumentStorage_RoundTripsBytesAndOverwrite] lease={settings.ResourceLease}, container={settings.DocumentContainer}, name={name}");
 
         try
         {
@@ -50,7 +53,8 @@ public sealed class AzureBlobIntegrationTests
         }
         finally
         {
-            await DeleteBlobAsync(settings.ConnectionString, settings.DocumentContainer, name, token);
+            var deleted = await DeleteBlobAsync(settings.ConnectionString, settings.DocumentContainer, name, token);
+            Log($"[DocumentStorage_RoundTripsBytesAndOverwrite] cleanup container={settings.DocumentContainer}, name={name}, deleted={deleted}");
         }
     }
 
@@ -68,6 +72,7 @@ public sealed class AzureBlobIntegrationTests
 
         var storage = new AzureBlobPictureStorage(options);
         var name = $"pictures/{settings.ResourceLease}-{Guid.NewGuid():N}.png";
+        Log($"[PictureStorage_UploadsAndDownloadsNormalizedNames] lease={settings.ResourceLease}, container={settings.PictureContainer}, name={name}");
 
         try
         {
@@ -78,7 +83,9 @@ public sealed class AzureBlobIntegrationTests
         }
         finally
         {
-            await DeleteBlobAsync(settings.ConnectionString, settings.PictureContainer, FileNameNormalizer.Normalize(name), token);
+            var normalized = FileNameNormalizer.Normalize(name);
+            var deleted = await DeleteBlobAsync(settings.ConnectionString, settings.PictureContainer, normalized, token);
+            Log($"[PictureStorage_UploadsAndDownloadsNormalizedNames] cleanup container={settings.PictureContainer}, name={normalized}, deleted={deleted}");
         }
     }
 
@@ -99,6 +106,7 @@ public sealed class AzureBlobIntegrationTests
         var secondOriginal = $"nested/{settings.ResourceLease}-{Guid.NewGuid():N}.txt";
         var normalizedFirst = FileNameNormalizer.Normalize(firstOriginal);
         var normalizedSecond = FileNameNormalizer.Normalize(secondOriginal);
+        Log($"[DocumentStorage_ListsNormalizedBasenames] container={settings.DocumentContainer}, lease={settings.ResourceLease}, first={normalizedFirst}, second={normalizedSecond}");
 
         try
         {
@@ -113,8 +121,10 @@ public sealed class AzureBlobIntegrationTests
         }
         finally
         {
-            await DeleteBlobAsync(settings.ConnectionString, settings.DocumentContainer, normalizedFirst, token);
-            await DeleteBlobAsync(settings.ConnectionString, settings.DocumentContainer, normalizedSecond, token);
+            var firstDeleted = await DeleteBlobAsync(settings.ConnectionString, settings.DocumentContainer, normalizedFirst, token);
+            Log($"[DocumentStorage_ListsNormalizedBasenames] cleanup container={settings.DocumentContainer}, name={normalizedFirst}, deleted={firstDeleted}");
+            var secondDeleted = await DeleteBlobAsync(settings.ConnectionString, settings.DocumentContainer, normalizedSecond, token);
+            Log($"[DocumentStorage_ListsNormalizedBasenames] cleanup container={settings.DocumentContainer}, name={normalizedSecond}, deleted={secondDeleted}");
         }
     }
 
@@ -131,15 +141,23 @@ public sealed class AzureBlobIntegrationTests
         };
 
         var storage = new AzureBlobDocumentStorage(options);
+        var missing = $"{settings.ResourceLease}-missing-{Guid.NewGuid():N}.txt";
+        Log($"[DocumentStorage_DownloadMissingBlobThrows] container={settings.DocumentContainer}, attempted={missing}");
         await Assert.ThrowsExceptionAsync<FileNotFoundException>(() =>
-            storage.DownloadAsync($"{settings.ResourceLease}-missing-{Guid.NewGuid():N}.txt", token));
+            storage.DownloadAsync(missing, token));
     }
 
-    private static MemoryStream CreateStream(string text) => new(Encoding.UTF8.GetBytes(text));
+    private MemoryStream CreateStream(string text) => new(Encoding.UTF8.GetBytes(text));
 
-    private static async Task DeleteBlobAsync(string connectionString, string container, string name, CancellationToken token)
+    private async Task<bool> DeleteBlobAsync(string connectionString, string container, string name, CancellationToken token)
     {
         var client = new BlobContainerClient(connectionString, container);
-        await client.DeleteBlobIfExistsAsync(name, cancellationToken: token);
+        var response = await client.DeleteBlobIfExistsAsync(name, cancellationToken: token);
+        return response.Value;
+    }
+
+    private void Log(string message)
+    {
+        TestContext?.WriteLine(message);
     }
 }

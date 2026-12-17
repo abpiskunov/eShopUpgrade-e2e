@@ -9,13 +9,16 @@ internal sealed class SqlServerTestDatabase : IAsyncDisposable
 {
     private readonly string _databaseName;
     private readonly string _masterConnectionString;
+    private readonly string _leaseSegment;
+    private readonly string _dataSource;
     private bool _isRunning;
 
-    public SqlServerTestDatabase(string? databasePrefix = null)
+    public SqlServerTestDatabase(string? databasePrefix = null, bool requireLease = true)
     {
-        var lease = HostTestResourceLease.Require();
+        var lease = requireLease ? HostTestResourceLease.Require() : HostTestResourceLease.TryGet();
+        _leaseSegment = string.IsNullOrWhiteSpace(lease) ? "local" : lease!;
         var prefix = string.IsNullOrWhiteSpace(databasePrefix) ? "eshop_session" : databasePrefix.Trim();
-        _databaseName = $"{prefix}_{lease}_{Guid.NewGuid():N}";
+        _databaseName = $"{prefix}_{_leaseSegment}_{Guid.NewGuid():N}";
         var connectionString = Environment.GetEnvironmentVariable("ESHOP_SESSION_TEST_SQL_CONNECTION_STRING");
         if (string.IsNullOrWhiteSpace(connectionString))
         {
@@ -24,10 +27,15 @@ internal sealed class SqlServerTestDatabase : IAsyncDisposable
                 "Tests create a unique database per run and remove it afterward.");
         }
 
-        var builder = new SqlConnectionStringBuilder(connectionString) { InitialCatalog = "master" };
+        var builder = new SqlConnectionStringBuilder(connectionString)
+        {
+            InitialCatalog = "master"
+        };
         _masterConnectionString = builder.ConnectionString;
         builder.InitialCatalog = _databaseName;
+        _dataSource = builder.DataSource ?? "(unknown)";
         ConnectionString = builder.ConnectionString;
+        Log($"Initialized connection string for '{_databaseName}' on '{_dataSource}' (lease '{_leaseSegment}').");
     }
 
     public string ConnectionString { get; }
@@ -77,6 +85,7 @@ internal sealed class SqlServerTestDatabase : IAsyncDisposable
         await command.ExecuteNonQueryAsync();
 
         _isRunning = true;
+        Log($"Created database '{_databaseName}' on '{_dataSource}'.");
     }
 
     private async Task DropDatabaseAsync()
@@ -93,5 +102,11 @@ internal sealed class SqlServerTestDatabase : IAsyncDisposable
             END
             """;
         await command.ExecuteNonQueryAsync();
+        Log($"Dropped database '{_databaseName}' on '{_dataSource}'.");
+    }
+
+    private static void Log(string message)
+    {
+        Console.WriteLine($"[SqlServerTestDatabase] {message}");
     }
 }
