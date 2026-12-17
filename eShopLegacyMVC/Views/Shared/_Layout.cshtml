@@ -6,7 +6,8 @@
     var pageTitle = ViewData["Title"] as string ?? "Catalog manager (MVC)";
     var metadata = await SessionStateManager.EnsureMetadataAsync(Context.Session, Context.RequestAborted);
     var sessionInfo = FormattableString.Invariant($"{metadata.MachineName}, {metadata.SessionStartTimeUtc:u}");
-    var userAgent = WebHelper.ResolveUserAgent(Context.Request.Headers["User-Agent"].ToString());
+    var requestUserAgent = Context.Request.Headers["User-Agent"].ToString();
+    var userAgent = WebHelper.ResolveUserAgent(string.IsNullOrWhiteSpace(requestUserAgent) ? "unknown-user-agent" : requestUserAgent);
 }
 <!DOCTYPE html>
 <html lang="en">

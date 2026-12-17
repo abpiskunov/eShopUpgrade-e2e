@@ -1,9 +1,7 @@
 using System;
-using System.Collections.Generic;
 using eShopLegacyMVC.Identity;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,7 +11,7 @@ using Microsoft.Extensions.Options;
 
 namespace eShopLegacyMVC.Host.Tests.Infrastructure;
 
-internal sealed class SqlServerHostApplicationFactory : WebApplicationFactory<Program>
+internal sealed class SqlServerHostApplicationFactory : HostApplicationFactoryBase
 {
     private readonly string _connectionString;
 
@@ -24,31 +22,44 @@ internal sealed class SqlServerHostApplicationFactory : WebApplicationFactory<Pr
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.UseEnvironment("Testing");
+        EnsureHostTestInfrastructure();
+
         builder.ConfigureAppConfiguration((_, config) =>
         {
-            var overrides = new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:IdentityDBContext"] = _connectionString
-            };
+            var overrides = CreateCommonConfigurationOverrides();
+            overrides["Catalog:UseMockData"] = "true";
+            overrides["Catalog:UseCustomizationData"] = "false";
+            overrides["Catalog:Queue:ConnectionString"] = "Endpoint=sb://localhost/;SharedAccessKeyName=Test;SharedAccessKey=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+            overrides["Catalog:Queue:QueueName"] = "eshop-catalog-hosttests";
+            overrides["ConnectionStrings:IdentityDBContext"] = _connectionString;
             config.AddInMemoryCollection(overrides);
         });
 
         builder.ConfigureServices(services =>
         {
-            services.RemoveAll(typeof(DbContextOptions<LegacyIdentityDbContext>));
-            services.RemoveAll(typeof(LegacyIdentityDbContext));
-            services.RemoveAll(typeof(IConfigureOptions<DbContextOptions<LegacyIdentityDbContext>>));
-
-            services.AddDbContext<LegacyIdentityDbContext>(options =>
-            {
-                options.UseSqlServer(_connectionString, sql => sql.EnableRetryOnFailure());
-            });
-
-            services.PostConfigure<SecurityStampValidatorOptions>(options =>
-            {
-                options.ValidationInterval = TimeSpan.Zero;
-            });
+            ConfigureSqlIdentity(services);
+            ConfigureHostTestServices(services);
         });
+    }
+
+    private void ConfigureSqlIdentity(IServiceCollection services)
+    {
+        services.RemoveAll(typeof(DbContextOptions<LegacyIdentityDbContext>));
+        services.RemoveAll(typeof(LegacyIdentityDbContext));
+        services.RemoveAll(typeof(IConfigureOptions<DbContextOptions<LegacyIdentityDbContext>>));
+
+        services.AddDbContext<LegacyIdentityDbContext>(options =>
+        {
+            options.UseSqlServer(_connectionString, sql => sql.EnableRetryOnFailure());
+        });
+
+        services.PostConfigure<SecurityStampValidatorOptions>(options =>
+        {
+            options.ValidationInterval = TimeSpan.Zero;
+        });
+
+        using var scope = services.BuildServiceProvider().CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<LegacyIdentityDbContext>();
+        db.Database.EnsureCreated();
     }
 }
