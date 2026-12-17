@@ -7,6 +7,8 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace eShopLegacyMVC.Controllers;
 
+#nullable enable
+
 [Authorize]
 public sealed class AccountController : Controller
 {

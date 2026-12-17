@@ -6,6 +6,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace eShopLegacyMVC.Storage;
 
+#nullable enable
+
 public static class StorageServiceCollectionExtensions
 {
     public const string DocumentsSectionName = "Storage:Documents";

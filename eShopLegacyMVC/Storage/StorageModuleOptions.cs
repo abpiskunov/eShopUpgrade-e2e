@@ -3,6 +3,8 @@ using eShopLegacy.Common.Storage;
 
 namespace eShopLegacyMVC.Storage;
 
+#nullable enable
+
 public sealed class StorageModuleOptions
 {
     public Action<DocumentBlobStorageOptions>? ConfigureDocuments { get; set; }

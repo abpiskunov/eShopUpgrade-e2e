@@ -10,8 +10,12 @@ using Microsoft.AspNetCore.Mvc;
 namespace eShopLegacyMVC.Controllers.Api;
 
 [Route("api/files")]
+[Route("api/v1/files")]
 public sealed class FilesController : ControllerBase
 {
+    private const string ContractVersion = "v1";
+    private const string VersionHeaderName = "X-eShopLegacy-BrandExport-Version";
+
     private readonly ICatalogService _service;
     private readonly BrandExportContentBuilder _brandExportContentBuilder;
 
@@ -37,6 +41,7 @@ public sealed class FilesController : ControllerBase
         var content = _brandExportContentBuilder.CreateContent(brands);
         var buffer = await content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
         var contentType = content.Headers.ContentType?.ToString() ?? "application/json; charset=utf-8";
+        Response.Headers[VersionHeaderName] = ContractVersion;
         return File(buffer, contentType);
     }
 }

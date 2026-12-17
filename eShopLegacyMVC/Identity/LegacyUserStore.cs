@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace eShopLegacyMVC.Identity;
 
+#nullable enable
+
 public sealed class LegacyUserStore :
     IUserStore<ApplicationUser>,
     IUserPasswordStore<ApplicationUser>,
@@ -119,10 +121,15 @@ public sealed class LegacyUserStore :
         return IdentityResult.Success;
     }
 
-    public Task<string?> GetUserIdAsync(ApplicationUser user, CancellationToken cancellationToken)
+    public Task<string> GetUserIdAsync(ApplicationUser user, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(user);
-        return Task.FromResult<string?>(user.Id);
+        if (string.IsNullOrEmpty(user.Id))
+        {
+            throw new InvalidOperationException("User identifier cannot be null.");
+        }
+
+        return Task.FromResult(user.Id);
     }
 
     public Task<string?> GetUserNameAsync(ApplicationUser user, CancellationToken cancellationToken)

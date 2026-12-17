@@ -266,3 +266,4 @@ __pycache__/
 # Upgrade artifacts
 UpgradeSummary/
 artifactWorkspace/
+/eShopLegacyMVC/App_Data/DataProtection-Keys/

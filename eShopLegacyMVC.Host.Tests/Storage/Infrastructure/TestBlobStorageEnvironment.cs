@@ -12,6 +12,7 @@ internal sealed class TestBlobStorageEnvironment : IBlobStorageTestEnvironment
 {
     private const string AccountName = "devstoreaccount1";
     private readonly InMemoryBlobServer _server = new(AccountName);
+    private readonly string _connectionString;
 
     public TestBlobStorageEnvironment()
     {
@@ -21,8 +22,9 @@ internal sealed class TestBlobStorageEnvironment : IBlobStorageTestEnvironment
         _server.EnsureContainerExists(DocumentContainerName);
         _server.EnsureContainerExists(PictureContainerName);
 
-        DocumentStorage = CreateDocumentStorage(DocumentContainerName);
-        PictureStorage = CreatePictureStorage(PictureContainerName);
+        _connectionString = BuildConnectionString();
+        DocumentStorage = CreateDocumentStorage(DocumentContainerName, _connectionString);
+        PictureStorage = CreatePictureStorage(PictureContainerName, _connectionString);
     }
 
     public string DocumentContainerName { get; }
@@ -32,6 +34,8 @@ internal sealed class TestBlobStorageEnvironment : IBlobStorageTestEnvironment
     public IDocumentStorage DocumentStorage { get; }
 
     public IPictureStorage PictureStorage { get; }
+
+    public string ConnectionString => _connectionString;
 
     public Task UploadDocumentAsync(string fileName, string contentType, string content)
     {
@@ -53,11 +57,11 @@ internal sealed class TestBlobStorageEnvironment : IBlobStorageTestEnvironment
         GC.SuppressFinalize(this);
     }
 
-    private IDocumentStorage CreateDocumentStorage(string containerName)
+    private IDocumentStorage CreateDocumentStorage(string containerName, string connectionString)
     {
         var options = new DocumentBlobStorageOptions
         {
-            ConnectionString = BuildConnectionString(),
+            ConnectionString = connectionString,
             ContainerName = containerName
         };
 
@@ -67,11 +71,11 @@ internal sealed class TestBlobStorageEnvironment : IBlobStorageTestEnvironment
         return new AzureBlobDocumentStorage(options, blobContainer);
     }
 
-    private IPictureStorage CreatePictureStorage(string containerName)
+    private IPictureStorage CreatePictureStorage(string containerName, string connectionString)
     {
         var options = new PictureBlobStorageOptions
         {
-            ConnectionString = BuildConnectionString(),
+            ConnectionString = connectionString,
             ContainerName = containerName
         };
 
@@ -99,6 +103,7 @@ internal sealed class TestBlobStorageEnvironment : IBlobStorageTestEnvironment
             Path = AccountName
         };
 
-        return $"BlobEndpoint={builder.Uri};SharedAccessSignature={_server.SasToken}";
+        var sasToken = _server.SasToken.TrimStart('?');
+        return $"BlobEndpoint={builder.Uri};SharedAccessSignature={sasToken};AccountName={AccountName}";
     }
 }

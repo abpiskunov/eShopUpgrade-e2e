@@ -1,13 +1,14 @@
 using System;
 using eShopLegacyMVC.Catalog;
 using eShopLegacyMVC.Controllers;
+using eShopLegacyMVC.Host.Tests.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace eShopLegacyMVC.Host.Tests.Catalog;
 
-internal sealed class CatalogHostApplicationFactory : WebApplicationFactory<Program>
+internal sealed class CatalogHostApplicationFactory : HostApplicationFactoryBase
 {
     private readonly Action<CatalogModuleOptions>? _configureModule;
     private readonly Action<IServiceCollection>? _configureServices;
@@ -22,7 +23,16 @@ internal sealed class CatalogHostApplicationFactory : WebApplicationFactory<Prog
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.UseEnvironment("Testing");
+        EnsureHostTestInfrastructure();
+
+        builder.ConfigureAppConfiguration((_, configuration) =>
+        {
+            var overrides = CreateCommonConfigurationOverrides();
+            overrides["Catalog:UseMockData"] = "true";
+            overrides["Catalog:UseCustomizationData"] = "false";
+            configuration.AddInMemoryCollection(overrides);
+        });
+
         builder.ConfigureServices(services =>
         {
             services.AddControllersWithViews()
@@ -34,6 +44,7 @@ internal sealed class CatalogHostApplicationFactory : WebApplicationFactory<Prog
                 _configureModule?.Invoke(options);
             });
 
+            ConfigureHostTestServices(services);
             _configureServices?.Invoke(services);
         });
     }

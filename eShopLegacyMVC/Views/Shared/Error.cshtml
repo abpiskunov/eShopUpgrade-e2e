@@ -1,0 +1,19 @@
+@using System.Diagnostics
+@{
+    Layout = null;
+    ViewData["Title"] = "Error";
+    var requestId = Activity.Current?.Id ?? Context.TraceIdentifier;
+}
+
+<div class="row">
+    <div class="col-md-12">
+        <h1 class="text-danger">Error</h1>
+        <p class="lead">An error occurred while processing your request.</p>
+        <p>
+            <strong>Request ID:</strong> <code>@requestId</code>
+        </p>
+        <p>
+            Return to the <a href="@Url.Action("Index", "Catalog")">catalog list</a> or contact an operator with the request identifier above.
+        </p>
+    </div>
+</div>
