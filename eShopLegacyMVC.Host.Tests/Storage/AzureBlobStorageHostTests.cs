@@ -17,7 +17,7 @@ public sealed class AzureBlobStorageHostTests
     [TestMethod]
     public async Task DocumentsEndpoints_WorkAgainstRealAzureBlobStorage()
     {
-        using var factory = CreateFactoryOrSkip();
+        using var factory = CreateFactoryOrFail();
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
         var first = new TestFile("files", @"c:\temp\azure-second.txt", "text/plain", "first");
@@ -41,7 +41,7 @@ public sealed class AzureBlobStorageHostTests
     [TestMethod]
     public async Task PicRoute_StreamsDefaultAssetFromAzureBlobStorage()
     {
-        using var factory = CreateFactoryOrSkip();
+        using var factory = CreateFactoryOrFail();
         var expectedBytes = await SeedDefaultPictureAsync(factory, "1.png");
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
@@ -51,11 +51,11 @@ public sealed class AzureBlobStorageHostTests
         CollectionAssert.AreEqual(expectedBytes, await response.Content.ReadAsByteArrayAsync());
     }
 
-    private static StorageHostApplicationFactory CreateFactoryOrSkip()
+    private static StorageHostApplicationFactory CreateFactoryOrFail()
     {
         if (!AzureBlobStorageEnvironment.TryCreate(out var environment, out var skipReason))
         {
-            Assert.Inconclusive(skipReason);
+            Assert.Fail(skipReason);
         }
 
         return new StorageHostApplicationFactory(environment: environment);

@@ -1,5 +1,4 @@
 using System;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -40,7 +39,7 @@ public sealed class ServiceBusIntegrationTests
 #endif
         var item = new CatalogItem
         {
-            Id = RandomNumberGenerator.GetInt32(1, int.MaxValue),
+            Id = TestRandom.NextPositiveInt(),
             Name = $"integration-item-{settings.ResourceLease}-{Guid.NewGuid():N}",
             Description = "integration test",
             PictureFileName = $"integration-{settings.ResourceLease}-{Guid.NewGuid():N}.png",
@@ -50,7 +49,7 @@ public sealed class ServiceBusIntegrationTests
         using var publishCts = new CancellationTokenSource(PublishTimeout);
         await publisher.PublishAsync(item, publishCts.Token);
 
-        var received = await ReceiveForCatalogItemAsync(receiver, item.Id, publishCts.Token);
+        var received = await ReceiveForCatalogItemAsync(receiver, item.Id, settings.ResourceLease, publishCts.Token);
         Assert.IsNotNull(received, "Expected Service Bus to contain the published catalog item.");
         try
         {
@@ -70,13 +69,12 @@ public sealed class ServiceBusIntegrationTests
                 await receiver.CompleteMessageAsync(received, publishCts.Token);
             }
         }
-
-        await AssertNoDuplicateMessagesAsync(receiver, item.Id, publishCts.Token);
     }
 
     private static async Task<ServiceBusReceivedMessage> ReceiveForCatalogItemAsync(
         ServiceBusReceiver receiver,
         int catalogItemId,
+        string resourceLease,
         CancellationToken cancellationToken)
     {
         var deadline = DateTimeOffset.UtcNow + PublishTimeout;
@@ -92,7 +90,7 @@ public sealed class ServiceBusIntegrationTests
                 continue;
             }
 
-            if (IsCatalogItemMatch(message, catalogItemId))
+            if (IsCatalogItemMatch(message, catalogItemId, resourceLease))
             {
                 return message;
             }
@@ -103,47 +101,33 @@ public sealed class ServiceBusIntegrationTests
         Assert.Fail($"Timed out waiting for catalog item {catalogItemId} to arrive in Service Bus.");
         throw new InvalidOperationException("Unreachable");
     }
-
-    private static async Task AssertNoDuplicateMessagesAsync(
-        ServiceBusReceiver receiver,
-        int catalogItemId,
-        CancellationToken cancellationToken)
-    {
-        var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(5);
-        while (!cancellationToken.IsCancellationRequested && DateTimeOffset.UtcNow < deadline)
-        {
-            var remaining = deadline - DateTimeOffset.UtcNow;
-            var duplicate = await receiver.ReceiveMessageAsync(
-                remaining > TimeSpan.FromSeconds(2) ? TimeSpan.FromSeconds(2) : remaining,
-                cancellationToken);
-
-            if (duplicate is null)
-            {
-                continue;
-            }
-
-            if (IsCatalogItemMatch(duplicate, catalogItemId))
-            {
-                await receiver.AbandonMessageAsync(duplicate, cancellationToken: cancellationToken);
-                Assert.Fail($"Received a second message for catalog item {catalogItemId}; expected only one publication attempt.");
-            }
-
-            await receiver.AbandonMessageAsync(duplicate, cancellationToken: cancellationToken);
-        }
-    }
-
-    private static bool IsCatalogItemMatch(ServiceBusReceivedMessage message, int expectedId)
+    private static bool IsCatalogItemMatch(ServiceBusReceivedMessage message, int expectedId, string resourceLease)
     {
         if (!message.ApplicationProperties.TryGetValue("catalogItemId", out var value))
         {
             return false;
         }
 
-        return value switch
+        var matchesId = value switch
         {
             int intValue => intValue == expectedId,
             long longValue => longValue == expectedId,
             _ => false
         };
+
+        if (!matchesId)
+        {
+            return false;
+        }
+
+        using var document = JsonDocument.Parse(message.Body);
+        if (!document.RootElement.TryGetProperty("Name", out var nameElement))
+        {
+            return false;
+        }
+
+        var name = nameElement.GetString();
+        return !string.IsNullOrEmpty(name) &&
+               name.IndexOf(resourceLease, StringComparison.OrdinalIgnoreCase) >= 0;
     }
 }

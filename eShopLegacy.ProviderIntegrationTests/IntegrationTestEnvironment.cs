@@ -9,7 +9,13 @@ internal static class IntegrationTestEnvironment
     {
         var connectionString = Require("ESHOP_SERVICEBUS_CONNECTION_STRING");
         var queueName = Require("ESHOP_SERVICEBUS_QUEUE_NAME");
+        var queueOwner = Require("ESHOP_SERVICEBUS_QUEUE_OWNER");
         var resourceLease = RequireResourceLease();
+        if (!string.Equals(queueOwner, resourceLease, StringComparison.Ordinal))
+        {
+            throw new AssertFailedException("ESHOP_SERVICEBUS_QUEUE_OWNER must match ESHOP_TEST_RESOURCE_LEASE to confirm exclusive queue ownership.");
+        }
+
         return new ServiceBusSettings(connectionString, queueName, resourceLease);
     }
 

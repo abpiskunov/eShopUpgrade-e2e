@@ -5,11 +5,16 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text.RegularExpressions;
+using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
+using Azure.Messaging.ServiceBus;
 using AngleSharp.Html.Parser;
 using eShopLegacy.Catalog.Infrastructure;
 using eShopLegacy.Catalog.Seeding;
 using eShopLegacy.Common.Messaging;
+using eShopLegacyMVC.Host.Tests.Infrastructure;
+using eShopLegacyMVC.Host.Tests.Session;
 using eShopLegacyMVC.Models;
 using eShopLegacyMVC.Services;
 using eShopLegacyMVC.ViewModel;
@@ -36,7 +41,7 @@ public sealed class CatalogIntegrationTests
         const int itemId = 1;
         var (token, _) = await AntiforgeryTokenExtractor.FetchAsync(client, $"/catalog/edit/{itemId}");
 
-        var form = BuildEditForm(token, itemId, name: "Updated Hoodie");
+        var form = CatalogFormData.BuildEditForm(token, itemId, name: "Updated Hoodie");
         var response = await client.PostAsync($"/catalog/edit/{itemId}", new FormUrlEncodedContent(form));
 
         Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
@@ -60,7 +65,7 @@ public sealed class CatalogIntegrationTests
         const int itemId = 1;
         var (token, _) = await AntiforgeryTokenExtractor.FetchAsync(client, $"/catalog/edit/{itemId}");
 
-        var form = BuildEditForm(token, itemId, name: string.Empty);
+        var form = CatalogFormData.BuildEditForm(token, itemId, name: string.Empty);
         var response = await client.PostAsync($"/catalog/edit/{itemId}", new FormUrlEncodedContent(form));
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
         var html = await response.Content.ReadAsStringAsync();
@@ -169,7 +174,7 @@ public sealed class CatalogIntegrationTests
         });
 
         var (token, _) = await AntiforgeryTokenExtractor.FetchAsync(client, "/catalog/create");
-        var form = BuildCreateForm(token, name: "Queue-Test Item", description: "Persist before publish", pictureFileName: "queue.png");
+        var form = CatalogFormData.BuildCreateForm(token, name: "Queue-Test Item", description: "Persist before publish", pictureFileName: "queue.png");
         var response = await client.PostAsync("/catalog/create", new FormUrlEncodedContent(form));
 
         Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
@@ -196,41 +201,168 @@ public sealed class CatalogIntegrationTests
         Assert.AreEqual(persisted.PictureFileName, published.PictureFileName);
     }
 
-    private static Dictionary<string, string> BuildEditForm(string token, int id, string name)
+    [TestMethod]
+    [TestCategory("Integration")]
+    public async Task Catalog_Create_WithRealProviders_PublishesAndPersists()
     {
-        return new Dictionary<string, string>
+        var serviceBus = HostIntegrationEnvironment.RequireServiceBus();
+        await using var catalogDatabase = new SqlServerTestDatabase("eshop_catalog");
+        await catalogDatabase.InitializeAsync();
+
+        await using var client = new ServiceBusClient(serviceBus.ConnectionString);
+        await using var receiver = client.CreateReceiver(serviceBus.QueueName, new ServiceBusReceiverOptions
         {
-            ["__RequestVerificationToken"] = token,
-            ["Id"] = id.ToString(CultureInfo.InvariantCulture),
-            ["Name"] = name,
-            ["Description"] = "Updated description",
-            ["Price"] = "25.50",
-            ["PictureFileName"] = "1.png",
-            ["CatalogBrandId"] = "2",
-            ["CatalogTypeId"] = "2",
-            ["AvailableStock"] = "50",
-            ["RestockThreshold"] = "5",
-            ["MaxStockThreshold"] = "100",
-            ["OnReorder"] = "false"
-        };
+            ReceiveMode = ServiceBusReceiveMode.PeekLock
+        });
+
+        using var factory = new RealCatalogHostApplicationFactory(catalogDatabase.ConnectionString, serviceBus);
+        using var hostClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var (token, _) = await AntiforgeryTokenExtractor.FetchAsync(hostClient, "/catalog/create");
+        var uniqueName = $"real-{serviceBus.LeaseId}-{Guid.NewGuid():N}";
+        var form = CatalogFormData.BuildCreateForm(token, uniqueName, "real provider run", pictureFileName: $"{uniqueName}.png");
+        var response = await hostClient.PostAsync("/catalog/create", new FormUrlEncodedContent(form));
+        Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
+
+        using var publishCts = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var received = await ReceiveForLeaseAsync(receiver, serviceBus.LeaseId, uniqueName, publishCts.Token);
+        Assert.IsNotNull(received, "Expected Service Bus to contain the new catalog item snapshot.");
+        try
+        {
+            using var document = JsonDocument.Parse(received!.Body);
+            Assert.AreEqual(uniqueName, document.RootElement.GetProperty("Name").GetString());
+            var persistedId = document.RootElement.GetProperty("Id").GetInt32();
+
+            var dbOptions = new DbContextOptionsBuilder<CatalogDbContext>()
+                .UseSqlServer(catalogDatabase.ConnectionString)
+                .Options;
+            await using var context = new CatalogDbContext(dbOptions);
+            var persisted = await context.CatalogItems.AsNoTracking()
+                .SingleAsync(i => i.Id == persistedId, publishCts.Token);
+            Assert.AreEqual(uniqueName, persisted.Name);
+            Assert.AreEqual("real provider run", persisted.Description);
+        }
+        finally
+        {
+            if (received != null)
+            {
+                await receiver.CompleteMessageAsync(received, publishCts.Token);
+            }
+        }
     }
 
-    private static Dictionary<string, string> BuildCreateForm(string token, string name, string description, string pictureFileName = "1.png")
+    [TestMethod]
+    [TestCategory("Integration")]
+    public async Task Catalog_Create_InvalidPayload_DoesNotPublishToServiceBus()
     {
-        return new Dictionary<string, string>
+        var serviceBus = HostIntegrationEnvironment.RequireServiceBus();
+        await using var catalogDatabase = new SqlServerTestDatabase("eshop_catalog");
+        await catalogDatabase.InitializeAsync();
+
+        await using var client = new ServiceBusClient(serviceBus.ConnectionString);
+        await using var receiver = client.CreateReceiver(serviceBus.QueueName, new ServiceBusReceiverOptions
         {
-            ["__RequestVerificationToken"] = token,
-            ["Name"] = name,
-            ["Description"] = description,
-            ["Price"] = "17.99",
-            ["CatalogBrandId"] = "2",
-            ["CatalogTypeId"] = "2",
-            ["PictureFileName"] = pictureFileName,
-            ["AvailableStock"] = "20",
-            ["RestockThreshold"] = "2",
-            ["MaxStockThreshold"] = "60",
-            ["OnReorder"] = "false"
-        };
+            ReceiveMode = ServiceBusReceiveMode.PeekLock
+        });
+
+        using var factory = new RealCatalogHostApplicationFactory(catalogDatabase.ConnectionString, serviceBus);
+        using var hostClient = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var (token, _) = await AntiforgeryTokenExtractor.FetchAsync(hostClient, "/catalog/create");
+        var uniqueName = $"invalid-{serviceBus.LeaseId}-{Guid.NewGuid():N}";
+        var form = CatalogFormData.BuildCreateForm(token, string.Empty, "real provider run");
+        var response = await hostClient.PostAsync("/catalog/create", new FormUrlEncodedContent(form));
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode, "Invalid payload should re-render the form.");
+
+        using var publishCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var received = await ReceiveForLeaseAsync(receiver, serviceBus.LeaseId, uniqueName, publishCts.Token);
+        Assert.IsNull(received, "Invalid create must not emit a Service Bus message.");
+    }
+
+    [TestMethod]
+    public async Task Catalog_Create_InvalidModel_DoesNotPublish()
+    {
+        var databaseName = $"catalog-tests-{Guid.NewGuid():N}";
+
+        using var factory = new CatalogHostApplicationFactory(
+            configureModule: options =>
+            {
+                options.UseMockData = true;
+            },
+            configureServices: services =>
+            {
+                services.RemoveAll<ICatalogService>();
+                services.AddSingleton<DbContextOptions<CatalogDbContext>>(_ =>
+                {
+                    var builder = new DbContextOptionsBuilder<CatalogDbContext>()
+                        .UseInMemoryDatabase(databaseName);
+                    return builder.Options;
+                });
+                services.AddScoped(provider =>
+                {
+                    var options = provider.GetRequiredService<DbContextOptions<CatalogDbContext>>();
+                    return new CatalogDbContext(options);
+                });
+                services.AddScoped<ICatalogService, CatalogService>();
+                services.AddSingleton<PersistedCatalogItemQueuePublisher>();
+                services.AddSingleton<ICatalogItemQueuePublisher>(sp =>
+                    sp.GetRequiredService<PersistedCatalogItemQueuePublisher>());
+            });
+
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var queuePublisher = factory.Services.GetRequiredService<PersistedCatalogItemQueuePublisher>();
+
+        var (token, _) = await AntiforgeryTokenExtractor.FetchAsync(client, "/catalog/create");
+        var form = CatalogFormData.BuildCreateForm(token, name: string.Empty, description: "invalid");
+        var response = await client.PostAsync("/catalog/create", new FormUrlEncodedContent(form));
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+        Assert.AreEqual(0, queuePublisher.PublishedItems.Count, "Invalid create must not invoke the catalog publisher.");
+    }
+
+    [TestMethod]
+    public async Task Catalog_Create_WhenPublishFails_ShowsErrorOnDetails()
+    {
+        var databaseName = $"catalog-tests-{Guid.NewGuid():N}";
+
+        using var factory = new CatalogHostApplicationFactory(
+            configureModule: options => options.UseMockData = true,
+            configureServices: services =>
+            {
+                services.RemoveAll<ICatalogService>();
+                services.AddSingleton<DbContextOptions<CatalogDbContext>>(_ =>
+                {
+                    var builder = new DbContextOptionsBuilder<CatalogDbContext>()
+                        .UseInMemoryDatabase(databaseName);
+                    return builder.Options;
+                });
+                services.AddScoped(provider =>
+                {
+                    var options = provider.GetRequiredService<DbContextOptions<CatalogDbContext>>();
+                    return new CatalogDbContext(options);
+                });
+                services.AddScoped<ICatalogService, CatalogService>();
+                services.AddSingleton<FailingCatalogItemQueuePublisher>();
+                services.AddSingleton<ICatalogItemQueuePublisher>(sp =>
+                    sp.GetRequiredService<FailingCatalogItemQueuePublisher>());
+            });
+
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var publisher = factory.Services.GetRequiredService<FailingCatalogItemQueuePublisher>();
+
+        var (token, _) = await AntiforgeryTokenExtractor.FetchAsync(client, "/catalog/create");
+        var form = CatalogFormData.BuildCreateForm(token, name: "Publish failure", description: "should show error");
+        var response = await client.PostAsync("/catalog/create", new FormUrlEncodedContent(form));
+
+        Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
+        var location = response.Headers.Location?.OriginalString;
+        Assert.IsTrue(location?.StartsWith("/catalog/details/", StringComparison.OrdinalIgnoreCase), "Expected redirect to item details.");
+        Assert.IsNotNull(publisher.LastPersistedCatalogItemId);
+        StringAssert.Contains(location!, publisher.LastPersistedCatalogItemId.Value.ToString(CultureInfo.InvariantCulture));
+
+        var details = await client.GetAsync(location);
+        details.EnsureSuccessStatusCode();
+        var html = await details.Content.ReadAsStringAsync();
+        StringAssert.Contains(html, "could not be published", "Failure message was not surfaced on the details page.");
     }
 
     private sealed class EmptyCatalogService : ICatalogService
@@ -245,6 +377,40 @@ public sealed class CatalogIntegrationTests
         public void Dispose()
         {
         }
+    }
+
+    private static async Task<ServiceBusReceivedMessage?> ReceiveForLeaseAsync(
+        ServiceBusReceiver receiver,
+        string resourceLease,
+        string uniqueName,
+        CancellationToken cancellationToken)
+    {
+        var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(45);
+        while (!cancellationToken.IsCancellationRequested && DateTimeOffset.UtcNow < deadline)
+        {
+            var remaining = deadline - DateTimeOffset.UtcNow;
+            var message = await receiver.ReceiveMessageAsync(
+                remaining > TimeSpan.FromSeconds(5) ? TimeSpan.FromSeconds(5) : remaining,
+                cancellationToken);
+
+            if (message is null)
+            {
+                continue;
+            }
+
+            using var document = JsonDocument.Parse(message.Body);
+            var name = document.RootElement.GetProperty("Name").GetString();
+            if (!string.IsNullOrEmpty(name) &&
+                name.IndexOf(resourceLease, StringComparison.OrdinalIgnoreCase) >= 0 &&
+                name.IndexOf(uniqueName, StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return message;
+            }
+
+            await receiver.AbandonMessageAsync(message, cancellationToken: cancellationToken);
+        }
+
+        return null;
     }
 
     private static class AntiforgeryTokenExtractor
@@ -281,6 +447,35 @@ public sealed class CatalogIntegrationTests
 
             var option = select.QuerySelector($"option[value='{expectedValue}']");
             return option?.HasAttribute("selected") == true;
+        }
+    }
+
+    private sealed class FailingCatalogItemQueuePublisher : ICatalogItemQueuePublisher
+    {
+        private readonly IServiceScopeFactory _scopeFactory;
+
+        public FailingCatalogItemQueuePublisher(IServiceScopeFactory scopeFactory)
+        {
+            _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
+        }
+
+        public int? LastPersistedCatalogItemId { get; private set; }
+
+        public async Task PublishAsync(CatalogItem catalogItem, CancellationToken cancellationToken = default)
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var context = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
+            var exists = await context.CatalogItems.AsNoTracking()
+                .AnyAsync(item => item.Id == catalogItem.Id, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!exists)
+            {
+                throw new InvalidOperationException($"Catalog item {catalogItem.Id} was not persisted before publish.");
+            }
+
+            LastPersistedCatalogItemId = catalogItem.Id;
+            throw new InvalidOperationException("Simulated publish failure.");
         }
     }
 }
