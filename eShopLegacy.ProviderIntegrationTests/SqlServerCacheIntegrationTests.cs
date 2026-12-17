@@ -30,7 +30,7 @@ public sealed class SqlServerCacheIntegrationTests
             AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(10)
         };
 
-        var key = $"integration:cache:{Guid.NewGuid():N}";
+        var key = $"{settings.ResourceLease}:integration:cache:{Guid.NewGuid():N}";
         var cache = SqlServerCacheRegistration.CreateCache(options);
         try
         {
@@ -70,7 +70,7 @@ public sealed class SqlServerCacheIntegrationTests
             AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(4)
         };
 
-        var key = $"integration:cache:{Guid.NewGuid():N}";
+        var key = $"{settings.ResourceLease}:integration:cache:{Guid.NewGuid():N}";
         var cache = SqlServerCacheRegistration.CreateCache(options);
         try
         {

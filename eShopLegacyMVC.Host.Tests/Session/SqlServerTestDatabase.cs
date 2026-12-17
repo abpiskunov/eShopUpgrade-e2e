@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using eShopLegacyMVC.Host.Tests.Infrastructure;
 using Microsoft.Data.SqlClient;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace eShopLegacyMVC.Host.Tests.Session;
 
@@ -9,36 +10,35 @@ internal sealed class SqlServerTestDatabase : IAsyncDisposable
 {
     private readonly string _databaseName;
     private readonly string _masterConnectionString;
-    private readonly bool _usesExternalServer;
-    private readonly string? _localDbInstanceName;
+    private readonly string _leaseSegment;
+    private readonly string _dataSource;
     private bool _isRunning;
 
-    public SqlServerTestDatabase()
+    public SqlServerTestDatabase(string? databasePrefix = null, bool requireLease = true, string? baseConnectionString = null)
     {
-        _databaseName = $"eshop_session_{Guid.NewGuid():N}";
-        var connectionString = Environment.GetEnvironmentVariable("ESHOP_SESSION_TEST_SQL_CONNECTION_STRING");
-        if (!string.IsNullOrWhiteSpace(connectionString))
+        var lease = requireLease ? HostTestResourceLease.Require() : HostTestResourceLease.TryGet();
+        _leaseSegment = string.IsNullOrWhiteSpace(lease) ? "local" : lease!;
+        var prefix = string.IsNullOrWhiteSpace(databasePrefix) ? "eshop_session" : databasePrefix.Trim();
+        _databaseName = $"{prefix}_{_leaseSegment}_{Guid.NewGuid():N}";
+        var connectionString = string.IsNullOrWhiteSpace(baseConnectionString)
+            ? Environment.GetEnvironmentVariable("ESHOP_SESSION_TEST_SQL_CONNECTION_STRING")
+            : baseConnectionString;
+        if (string.IsNullOrWhiteSpace(connectionString))
         {
-            _usesExternalServer = true;
-            var builder = new SqlConnectionStringBuilder(connectionString) { InitialCatalog = "master" };
-            _masterConnectionString = builder.ConnectionString;
-            builder.InitialCatalog = _databaseName;
-            ConnectionString = builder.ConnectionString;
-            return;
+            Assert.Inconclusive(
+                "Set ESHOP_SESSION_TEST_SQL_CONNECTION_STRING to an authorized SQL Server connection string with CREATE/DROP DATABASE permissions. " +
+                "Tests create a unique database per run and remove it afterward.");
         }
 
-        if (!OperatingSystem.IsWindows())
+        var builder = new SqlConnectionStringBuilder(connectionString)
         {
-            throw new InvalidOperationException(
-                "Set ESHOP_SESSION_TEST_SQL_CONNECTION_STRING when running on non-Windows hosts. " +
-                "Tests create and drop a uniquely named eshop_session_* database; never use a live cache database.");
-        }
-
-        _usesExternalServer = false;
-        _localDbInstanceName = "eShopSession";
-        LocalDbUtility.EnsureInstance(_localDbInstanceName);
-        _masterConnectionString = LocalDbUtility.BuildConnectionString(_localDbInstanceName, "master");
-        ConnectionString = LocalDbUtility.BuildConnectionString(_localDbInstanceName, _databaseName);
+            InitialCatalog = "master"
+        };
+        _masterConnectionString = builder.ConnectionString;
+        builder.InitialCatalog = _databaseName;
+        _dataSource = builder.DataSource ?? "(unknown)";
+        ConnectionString = builder.ConnectionString;
+        Log($"Initialized connection string for '{_databaseName}' on '{_dataSource}' (lease '{_leaseSegment}').");
     }
 
     public string ConnectionString { get; }
@@ -78,7 +78,8 @@ internal sealed class SqlServerTestDatabase : IAsyncDisposable
 
     private async Task EnsureDatabaseAsync()
     {
-        if (_usesExternalServer)
+        Log($"Creating database '{_databaseName}' on '{_dataSource}'.");
+        try
         {
             await using var connection = new SqlConnection(_masterConnectionString);
             await connection.OpenAsync();
@@ -88,18 +89,20 @@ internal sealed class SqlServerTestDatabase : IAsyncDisposable
                 CREATE DATABASE [{_databaseName}];
                 """;
             await command.ExecuteNonQueryAsync();
-        }
-        else
-        {
-            LocalDbUtility.CreateOrReplaceDatabase(_localDbInstanceName!, _databaseName);
-        }
 
-        _isRunning = true;
+            _isRunning = true;
+            Log($"Created database '{_databaseName}' on '{_dataSource}'.");
+        }
+        catch (Exception ex)
+        {
+            Log($"Failed to create database '{_databaseName}' on '{_dataSource}': {ex.Message}");
+            throw;
+        }
     }
 
     private async Task DropDatabaseAsync()
     {
-        if (_usesExternalServer)
+        try
         {
             await using var connection = new SqlConnection(_masterConnectionString);
             await connection.OpenAsync();
@@ -113,10 +116,17 @@ internal sealed class SqlServerTestDatabase : IAsyncDisposable
                 END
                 """;
             await command.ExecuteNonQueryAsync();
+            Log($"Dropped database '{_databaseName}' on '{_dataSource}'.");
         }
-        else
+        catch (Exception ex)
         {
-            LocalDbUtility.DropDatabase(_localDbInstanceName!, _databaseName);
+            Log($"Failed to drop database '{_databaseName}' on '{_dataSource}': {ex.Message}");
+            throw;
         }
+    }
+
+    private static void Log(string message)
+    {
+        Console.WriteLine($"[SqlServerTestDatabase] {message}");
     }
 }

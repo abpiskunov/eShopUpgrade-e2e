@@ -20,6 +20,11 @@ internal sealed class HostApplicationFactory : HostApplicationFactoryBase
 {
     private SqliteConnection? _identityConnection;
 
+    public HostApplicationFactory()
+    {
+        AutoInitializeSqlSessionInfrastructure = false;
+    }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         EnsureHostTestInfrastructure();
