@@ -26,7 +26,7 @@ public sealed class AzureBlobIntegrationTests
         };
 
         var storage = new AzureBlobDocumentStorage(options);
-        var name = $"integration-{Guid.NewGuid():N}.txt";
+        var name = $"integration-{settings.ResourceLease}-{Guid.NewGuid():N}.txt";
         var overwritePayload = "second";
 
         try
@@ -44,6 +44,7 @@ public sealed class AzureBlobIntegrationTests
             using var download = await storage.DownloadAsync(name, CancellationToken.None);
             using var reader = new StreamReader(download.Content, Encoding.UTF8, false, 1024, leaveOpen: false);
             Assert.AreEqual(overwritePayload, await reader.ReadToEndAsync());
+            Assert.AreEqual("text/plain", download.ContentType);
         }
         finally
         {
@@ -62,7 +63,7 @@ public sealed class AzureBlobIntegrationTests
         };
 
         var storage = new AzureBlobPictureStorage(options);
-        var name = $"pictures/{Guid.NewGuid():N}.png";
+        var name = $"pictures/{settings.ResourceLease}-{Guid.NewGuid():N}.png";
 
         try
         {
@@ -88,8 +89,8 @@ public sealed class AzureBlobIntegrationTests
         };
 
         var storage = new AzureBlobDocumentStorage(options);
-        var firstOriginal = $@"c:\dropbox\{Guid.NewGuid():N}.txt";
-        var secondOriginal = $"nested/{Guid.NewGuid():N}.txt";
+        var firstOriginal = $@"c:\dropbox\{settings.ResourceLease}-{Guid.NewGuid():N}.txt";
+        var secondOriginal = $"nested/{settings.ResourceLease}-{Guid.NewGuid():N}.txt";
         var normalizedFirst = FileNameNormalizer.Normalize(firstOriginal);
         var normalizedSecond = FileNameNormalizer.Normalize(secondOriginal);
 
@@ -109,6 +110,21 @@ public sealed class AzureBlobIntegrationTests
             await DeleteBlobAsync(settings.ConnectionString, settings.DocumentContainer, normalizedFirst);
             await DeleteBlobAsync(settings.ConnectionString, settings.DocumentContainer, normalizedSecond);
         }
+    }
+
+    [TestMethod]
+    public async Task DocumentStorage_DownloadMissingBlobThrows()
+    {
+        var settings = IntegrationTestEnvironment.RequireBlob();
+        var options = new DocumentBlobStorageOptions
+        {
+            ConnectionString = settings.ConnectionString,
+            ContainerName = settings.DocumentContainer
+        };
+
+        var storage = new AzureBlobDocumentStorage(options);
+        await Assert.ThrowsExceptionAsync<FileNotFoundException>(() =>
+            storage.DownloadAsync($"{settings.ResourceLease}-missing-{Guid.NewGuid():N}.txt", CancellationToken.None));
     }
 
     private static MemoryStream CreateStream(string text) => new(Encoding.UTF8.GetBytes(text));
