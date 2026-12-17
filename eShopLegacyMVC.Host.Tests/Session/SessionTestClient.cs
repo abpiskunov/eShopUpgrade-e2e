@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.ExceptionServices;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Threading.Tasks;
+using eShopLegacyMVC.Host.Tests.Infrastructure;
 
 namespace eShopLegacyMVC.Host.Tests.Session;
 
@@ -12,11 +14,13 @@ internal sealed class SessionTestClient : IDisposable
 
     private readonly HttpClient _client;
     private readonly SessionTokens _tokens;
+    private readonly TestRequestExceptionRecorder _exceptionRecorder;
 
-    public SessionTestClient(HttpClient client, SessionTokens tokens)
+    public SessionTestClient(HttpClient client, SessionTokens tokens, TestRequestExceptionRecorder exceptionRecorder)
     {
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _tokens = tokens ?? throw new ArgumentNullException(nameof(tokens));
+        _exceptionRecorder = exceptionRecorder ?? throw new ArgumentNullException(nameof(exceptionRecorder));
     }
 
     public SessionTokens Tokens => _tokens;
@@ -24,13 +28,19 @@ internal sealed class SessionTestClient : IDisposable
     public async Task<SessionPageSnapshot> GetSessionPageAsync()
     {
         var request = new HttpRequestMessage(HttpMethod.Get, SessionEndpoint);
+        var requestId = AttachRequestId(request);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/html"));
         ApplyCookies(request);
 
         var response = await _client.SendAsync(request);
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+        {
+            var content = await response.Content.ReadAsStringAsync();
+            ThrowRecordedException(requestId);
+            throw new HttpRequestException($"GET {SessionEndpoint} failed with {(int)response.StatusCode}: {content}");
+        }
+        _exceptionRecorder.TryTake(requestId, out _);
         _tokens.ApplyResponseHeaders(response.Headers);
-
         var html = await response.Content.ReadAsStringAsync();
         var snapshot = new SessionPageSnapshot(html);
         if (snapshot.Fields.TryGetValue("__RequestVerificationToken", out var token))
@@ -48,7 +58,7 @@ internal sealed class SessionTestClient : IDisposable
             throw new InvalidOperationException("An antiforgery token must be acquired via GetSessionPageAsync before posting.");
         }
 
-        var content = new FormUrlEncodedContent(new[]
+        var formContent = new FormUrlEncodedContent(new[]
         {
             new KeyValuePair<string, string>("__RequestVerificationToken", _tokens.AntiforgeryField!),
             new KeyValuePair<string, string>("DemoItem.IntSessionItem", intValue ?? string.Empty),
@@ -57,16 +67,38 @@ internal sealed class SessionTestClient : IDisposable
 
         var request = new HttpRequestMessage(HttpMethod.Post, SessionEndpoint)
         {
-            Content = content
+            Content = formContent
         };
+        var requestId = AttachRequestId(request);
 
         ApplyCookies(request);
 
         var response = await _client.SendAsync(request);
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+        {
+            var errorContent = await response.Content.ReadAsStringAsync();
+            ThrowRecordedException(requestId);
+            throw new HttpRequestException($"POST {SessionEndpoint} failed with {(int)response.StatusCode}: {errorContent}");
+        }
+        _exceptionRecorder.TryTake(requestId, out _);
         _tokens.ApplyResponseHeaders(response.Headers);
         var html = await response.Content.ReadAsStringAsync();
         return new SessionPageSnapshot(html);
+    }
+
+    private static string AttachRequestId(HttpRequestMessage request)
+    {
+        var requestId = Guid.NewGuid().ToString("N");
+        request.Headers.Add(TestRequestExceptionRecorder.RequestHeaderName, requestId);
+        return requestId;
+    }
+
+    private void ThrowRecordedException(string requestId)
+    {
+        if (_exceptionRecorder.TryTake(requestId, out var recorded) && recorded is not null)
+        {
+            ExceptionDispatchInfo.Capture(recorded).Throw();
+        }
     }
 
     private void ApplyCookies(HttpRequestMessage request)

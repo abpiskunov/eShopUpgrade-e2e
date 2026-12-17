@@ -103,10 +103,7 @@ internal sealed class TestBlobStorageEnvironment : IBlobStorageTestEnvironment
             Path = AccountName
         };
 
-        var sasToken = _server.SasToken.StartsWith("?", StringComparison.Ordinal)
-            ? _server.SasToken
-            : $"?{_server.SasToken}";
-
+        var sasToken = _server.SasToken.TrimStart('?');
         return $"BlobEndpoint={builder.Uri};SharedAccessSignature={sasToken};AccountName={AccountName}";
     }
 }

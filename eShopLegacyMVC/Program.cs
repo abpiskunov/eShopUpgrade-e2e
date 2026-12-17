@@ -10,20 +10,25 @@ using eShopLegacy.Common.Storage;
 using eShopLegacy.Utilities;
 using eShopLegacyMVC.Catalog;
 using eShopLegacyMVC.Controllers;
+using eShopLegacyMVC.Diagnostics;
 using eShopLegacyMVC.Identity;
 using eShopLegacyMVC.Session;
 using eShopLegacyMVC.Storage;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Localization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Primitives;
 using Microsoft.Extensions.Logging;
 
 #nullable enable
+
+const string HostTestsExceptionHeader = "x-eshop-hosttests-request-id";
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -114,6 +119,27 @@ if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/error");
     app.UseHsts();
+}
+
+var exceptionRecorder = app.Services.GetService<IRequestExceptionRecorder>();
+if (exceptionRecorder is not null)
+{
+    app.Use(async (context, next) =>
+    {
+        await next().ConfigureAwait(false);
+
+        if (!context.Request.Headers.TryGetValue(HostTestsExceptionHeader, out StringValues requestId) ||
+            StringValues.IsNullOrEmpty(requestId))
+        {
+            return;
+        }
+
+        var exceptionFeature = context.Features.Get<IExceptionHandlerFeature>();
+        if (exceptionFeature?.Error is Exception error)
+        {
+            exceptionRecorder.Record(requestId.ToString(), error);
+        }
+    });
 }
 
 app.UseHttpsRedirection();

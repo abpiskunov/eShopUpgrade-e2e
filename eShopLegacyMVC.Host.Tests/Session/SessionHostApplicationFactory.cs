@@ -1,17 +1,18 @@
 using System;
-using System.IO;
+using System.Collections.Generic;
+using System.Globalization;
 using eShopLegacyMVC.Controllers;
+using eShopLegacyMVC.Host.Tests.Infrastructure;
 using eShopLegacyMVC.Session;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
 namespace eShopLegacyMVC.Host.Tests.Session;
 
-internal sealed class SessionHostApplicationFactory : WebApplicationFactory<Program>
+internal sealed class SessionHostApplicationFactory : HostApplicationFactoryBase
 {
     private const string AntiforgeryCookieName = ".eshop-antiforgery";
 
@@ -30,7 +31,16 @@ internal sealed class SessionHostApplicationFactory : WebApplicationFactory<Prog
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.UseEnvironment("Testing");
+        EnsureHostTestInfrastructure();
+
+        builder.ConfigureAppConfiguration((_, configuration) =>
+        {
+            var overrides = CreateCommonConfigurationOverrides();
+            overrides["Catalog:UseMockData"] = "true";
+            overrides["Catalog:UseCustomizationData"] = "false";
+            ApplySessionOverrides(overrides);
+            configuration.AddInMemoryCollection(overrides);
+        });
 
         builder.ConfigureServices(services =>
         {
@@ -50,10 +60,6 @@ internal sealed class SessionHostApplicationFactory : WebApplicationFactory<Prog
                 options.IdleTimeout = _sessionOptions.IdleTimeout;
             });
 
-            services.AddDataProtection()
-                    .SetApplicationName("eShopLegacyMVC.SessionTests")
-                    .PersistKeysToFileSystem(new DirectoryInfo(_keyRingDirectory));
-
             services.AddAntiforgery(options =>
             {
                 options.Cookie.Name = AntiforgeryCookieName;
@@ -61,23 +67,34 @@ internal sealed class SessionHostApplicationFactory : WebApplicationFactory<Prog
             });
 
             services.AddSingleton<IMachineNameProvider>(_ => new FixedMachineNameProvider(_machineName));
-            services.AddTransient<IStartupFilter>(_ => new SessionStartupFilter());
 
+            ConfigureHostTestServices(services, includeSession: false);
             _configureServices?.Invoke(services);
         });
     }
 
-    private sealed class SessionStartupFilter : IStartupFilter
+    private void ApplySessionOverrides(IDictionary<string, string?> overrides)
     {
-        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next)
-        {
-            return app =>
-            {
-                app.UseSession();
-                app.UseSessionMetadataInitialization();
-                next(app);
-            };
-        }
+        overrides["Session:Cache:ConnectionString"] = _sessionOptions.Cache.ConnectionString;
+        overrides["Session:Cache:SchemaName"] = _sessionOptions.Cache.SchemaName;
+        overrides["Session:Cache:TableName"] = _sessionOptions.Cache.TableName;
+        var cleanupInterval = _sessionOptions.Cache.ExpiredItemsDeletionInterval ?? TimeSpan.FromMinutes(5);
+        var cleanupSeconds = (int)Math.Max(1, cleanupInterval.TotalSeconds);
+        overrides["Session:Cache:ExpiredItemsDeletionIntervalSeconds"] = cleanupSeconds.ToString(CultureInfo.InvariantCulture);
+
+        var idleMinutes = Math.Max(1, _sessionOptions.IdleTimeout.TotalMinutes);
+        overrides["Session:IdleTimeoutMinutes"] = idleMinutes.ToString(CultureInfo.InvariantCulture);
+        overrides["Session:CookieName"] = _sessionOptions.CookieName;
+        overrides["Session:Cookie:Name"] = _sessionOptions.CookieName;
+        overrides["Session:CookieHttpOnly"] = _sessionOptions.CookieHttpOnly ? "true" : "false";
+        overrides["Session:Cookie:HttpOnly"] = _sessionOptions.CookieHttpOnly ? "true" : "false";
+        overrides["Session:CookieSecurePolicy"] = _sessionOptions.CookieSecurePolicy.ToString();
+        overrides["Session:Cookie:SecurePolicy"] = _sessionOptions.CookieSecurePolicy.ToString();
+        overrides["Session:CookieSameSite"] = _sessionOptions.SameSite.ToString();
+        overrides["Session:Cookie:SameSite"] = _sessionOptions.SameSite.ToString();
+
+        overrides["DataProtection:ApplicationName"] = "eShopLegacyMVC.SessionTests";
+        overrides["DataProtection:KeyDirectory"] = _keyRingDirectory;
     }
 
     private sealed class FixedMachineNameProvider : IMachineNameProvider

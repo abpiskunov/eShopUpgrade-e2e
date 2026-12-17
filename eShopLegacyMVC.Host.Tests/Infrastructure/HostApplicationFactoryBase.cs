@@ -3,12 +3,12 @@ using System.Collections.Generic;
 using System.Linq;
 using System.IO;
 using eShopLegacy.Common.Storage;
+using eShopLegacyMVC.Diagnostics;
 using eShopLegacyMVC.Catalog;
 using eShopLegacyMVC.Host.Tests.Session;
 using eShopLegacyMVC.Host.Tests.Storage.Infrastructure;
 using eShopLegacyMVC.Session;
 using eShopLegacyMVC.Services;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Session;
@@ -75,10 +75,20 @@ internal abstract class HostApplicationFactoryBase : WebApplicationFactory<Progr
         };
     }
 
-    protected void ConfigureHostTestServices(IServiceCollection services)
+    protected void ConfigureHostTestServices(IServiceCollection services, bool includeStorage = true, bool includeSession = true)
     {
-        ConfigureStorage(services);
-        ConfigureSession(services);
+        services.TryAddSingleton<TestRequestExceptionRecorder>();
+        services.TryAddSingleton<IRequestExceptionRecorder>(sp => sp.GetRequiredService<TestRequestExceptionRecorder>());
+
+        if (includeStorage)
+        {
+            ConfigureStorage(services);
+        }
+
+        if (includeSession)
+        {
+            ConfigureSession(services);
+        }
     }
 
     protected IBlobStorageTestEnvironment BlobStorageEnvironment
@@ -121,7 +131,7 @@ internal abstract class HostApplicationFactoryBase : WebApplicationFactory<Progr
     protected virtual IBlobStorageTestEnvironment CreateBlobStorageEnvironment() =>
         new TestBlobStorageEnvironment();
 
-    private void ConfigureStorage(IServiceCollection services)
+    protected void ConfigureStorage(IServiceCollection services)
     {
         services.RemoveAll(typeof(IDocumentStorage));
         services.RemoveAll(typeof(IPictureStorage));
@@ -133,7 +143,7 @@ internal abstract class HostApplicationFactoryBase : WebApplicationFactory<Progr
         RemoveHostedService<CatalogInitializationHostedService>(services);
     }
 
-    private void ConfigureSession(IServiceCollection services)
+    protected void ConfigureSession(IServiceCollection services)
     {
         services.RemoveAll(typeof(IDistributedCache));
         services.RemoveAll(typeof(ISessionStore));

@@ -5,10 +5,12 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
+using eShopLegacyMVC.Host.Tests.Infrastructure;
 using eShopLegacyMVC.Session;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace eShopLegacyMVC.Host.Tests.Session;
@@ -361,7 +363,8 @@ public sealed class SqlServerSessionTests
         });
 
         var tokens = existingTokens ?? new SessionTokens(options.CookieName, SessionHostApplicationFactory.GetAntiforgeryCookieName());
-        return new SessionTestClient(httpClient, tokens);
+        var exceptionRecorder = factory.Services.GetRequiredService<TestRequestExceptionRecorder>();
+        return new SessionTestClient(httpClient, tokens, exceptionRecorder);
     }
 
     private static async Task EnableCacheWriteFailureTriggerAsync()
