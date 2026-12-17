@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -149,25 +150,37 @@ public sealed class CatalogControllerTests
     }
 
     [TestMethod]
-    public async Task Create_Post_PublishFailureRedirectsToDetailsWithMessage()
+    public async Task Create_Post_PublishFailureRetainsSavedItemAndRedirectsToDetails()
     {
         SetupSelections();
         var item = CreateItem();
-        _catalogService.Setup(s => s.CreateCatalogItem(item));
+        var savedSnapshots = new List<CatalogItem>();
+        var sequence = new MockSequence();
+        _catalogService
+            .InSequence(sequence)
+            .Setup(s => s.CreateCatalogItem(item))
+            .Callback<CatalogItem>(entity =>
+            {
+                entity.Id = 42;
+                savedSnapshots.Add(Clone(entity));
+            });
         _queuePublisher
-            .Setup(p => p.PublishAsync(item, It.IsAny<CancellationToken>()))
+            .InSequence(sequence)
+            .Setup(p => p.PublishAsync(It.Is<CatalogItem>(ci => ci.Id == 42), CancellationToken.None))
             .ThrowsAsync(new InvalidOperationException("queue down"));
 
         var result = await _controller.Create(item, CancellationToken.None) as RedirectToActionResult;
 
         Assert.IsNotNull(result);
         Assert.AreEqual(nameof(CatalogController.Details), result.ActionName);
-        Assert.AreEqual(item.Id, result.RouteValues?["id"]);
+        Assert.AreEqual(42, result.RouteValues?["id"]);
         Assert.AreEqual(
             "The catalog item was saved but could not be published. Please retry from the item details page.",
             _controller.TempData["CatalogPublishError"]);
         _catalogService.Verify(s => s.CreateCatalogItem(item), Times.Once);
-        _queuePublisher.Verify(p => p.PublishAsync(item, It.IsAny<CancellationToken>()), Times.Once);
+        _queuePublisher.Verify(p => p.PublishAsync(It.Is<CatalogItem>(ci => ci.Id == 42), CancellationToken.None), Times.Once);
+        CollectionAssert.AreEqual(new[] { 42 }, savedSnapshots.ConvertAll(i => i.Id));
+        Assert.AreEqual("Item 1", savedSnapshots[0].Name);
     }
 
     [TestMethod]
@@ -311,4 +324,16 @@ public sealed class CatalogControllerTests
         Assert.IsNotNull(selectList, $"{propertyName} select list type mismatch.");
         Assert.AreEqual(expectedCount, selectList.Count());
     }
+
+    private static CatalogItem Clone(CatalogItem item) =>
+        new()
+        {
+            Id = item.Id,
+            Name = item.Name,
+            CatalogBrandId = item.CatalogBrandId,
+            CatalogTypeId = item.CatalogTypeId,
+            Price = item.Price,
+            Description = item.Description,
+            PictureFileName = item.PictureFileName
+        };
 }
