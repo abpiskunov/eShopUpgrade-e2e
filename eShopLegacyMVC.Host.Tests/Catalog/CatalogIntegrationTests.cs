@@ -207,7 +207,7 @@ public sealed class CatalogIntegrationTests
     {
         var serviceBus = HostIntegrationEnvironment.RequireServiceBus();
         await using var catalogDatabase = new SqlServerTestDatabase("eshop_catalog");
-        await catalogDatabase.InitializeAsync();
+        await PrepareCatalogDatabaseAsync(catalogDatabase);
 
         await using var client = new ServiceBusClient(serviceBus.ConnectionString);
         await using var receiver = client.CreateReceiver(serviceBus.QueueName, new ServiceBusReceiverOptions
@@ -257,7 +257,7 @@ public sealed class CatalogIntegrationTests
     {
         var serviceBus = HostIntegrationEnvironment.RequireServiceBus();
         await using var catalogDatabase = new SqlServerTestDatabase("eshop_catalog");
-        await catalogDatabase.InitializeAsync();
+        await PrepareCatalogDatabaseAsync(catalogDatabase);
 
         await using var client = new ServiceBusClient(serviceBus.ConnectionString);
         await using var receiver = client.CreateReceiver(serviceBus.QueueName, new ServiceBusReceiverOptions
@@ -477,5 +477,11 @@ public sealed class CatalogIntegrationTests
             LastPersistedCatalogItemId = catalogItem.Id;
             throw new InvalidOperationException("Simulated publish failure.");
         }
+    }
+
+    private static async Task PrepareCatalogDatabaseAsync(SqlServerTestDatabase database)
+    {
+        await database.InitializeAsync();
+        await database.ExecuteAsync(CatalogSchemaScripts.Deployment);
     }
 }
