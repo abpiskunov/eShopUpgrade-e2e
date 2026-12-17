@@ -1,0 +1,19 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+
+namespace eShopLegacyMVC.Controllers;
+
+[AllowAnonymous]
+[ApiExplorerSettings(IgnoreApi = true)]
+[Route("error")]
+public sealed class ErrorController : Controller
+{
+    [HttpGet]
+    [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
+    public IActionResult Index()
+    {
+        Response.StatusCode = StatusCodes.Status500InternalServerError;
+        return View("Error");
+    }
+}

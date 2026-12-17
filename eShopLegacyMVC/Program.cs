@@ -20,13 +20,9 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging;
 
-var builder = WebApplication.CreateBuilder(args);
+#nullable enable
 
-builder.Services.AddRouting(options =>
-{
-    options.LowercaseUrls = true;
-    options.LowercaseQueryStrings = true;
-});
+var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddHealthChecks();
 
@@ -69,6 +65,8 @@ ConfigureDataProtection(builder);
 
 var app = builder.Build();
 
+var localizationOptions = app.Services.GetRequiredService<IOptions<RequestLocalizationOptions>>().Value;
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/error");
@@ -76,12 +74,6 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
-app.UseStaticFiles();
-
-app.UseRouting();
-
-var localizationOptions = app.Services.GetRequiredService<IOptions<RequestLocalizationOptions>>().Value;
-app.UseRequestLocalization(localizationOptions);
 
 app.Use(async (context, next) =>
 {
@@ -94,7 +86,10 @@ app.Use(async (context, next) =>
         activity = started;
     }
 
-    var userAgent = WebHelper.ResolveUserAgent(context.Request.Headers["User-Agent"].ToString());
+    var rawUserAgent = context.Request.Headers.UserAgent.ToString();
+    var userAgent = string.IsNullOrWhiteSpace(rawUserAgent)
+        ? "unknown-user-agent"
+        : WebHelper.ResolveUserAgent(rawUserAgent) ?? "unknown-user-agent";
     var loggerFactory = context.RequestServices.GetRequiredService<ILoggerFactory>();
     using (loggerFactory.CreateLogger("RequestContext").BeginScope(new Dictionary<string, object?>
     {
@@ -108,11 +103,14 @@ app.Use(async (context, next) =>
     started?.Stop();
 });
 
-app.UseSession();
-app.UseSessionMetadataInitialization();
+app.UseStaticFiles();
+app.UseRequestLocalization(localizationOptions);
+app.UseRouting();
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseSession();
+app.UseSessionMetadataInitialization();
 
 app.MapAreaControllerRoute(
     name: "admin",
@@ -122,7 +120,6 @@ app.MapControllerRoute(
     name: "default",
     pattern: "{controller=Catalog}/{action=Index}/{id?}");
 app.MapControllers();
-app.MapHealthChecks("/health");
 app.MapGet("/", () => Results.Redirect("/catalog", permanent: false));
 
 app.Run();
@@ -266,16 +263,17 @@ static void ConfigureSessionModule(WebApplicationBuilder builder)
 static void ConfigureDataProtection(WebApplicationBuilder builder)
 {
     var dataProtectionSection = builder.Configuration.GetSection("DataProtection");
-    var applicationName = dataProtectionSection.GetValue<string?>("ApplicationDiscriminator")
+    var applicationName = dataProtectionSection.GetValue<string?>("ApplicationName")
+        ?? dataProtectionSection.GetValue<string?>("ApplicationDiscriminator")
         ?? builder.Environment.ApplicationName;
 
-    var protector = builder.Services.AddDataProtection()
+    var protectionBuilder = builder.Services.AddDataProtection()
         .SetApplicationName(applicationName);
 
     var keyLifetimeDays = dataProtectionSection.GetValue<int?>("KeyLifetimeDays");
     if (keyLifetimeDays.HasValue && keyLifetimeDays.Value > 0)
     {
-        protector.SetDefaultKeyLifetime(TimeSpan.FromDays(keyLifetimeDays.Value));
+        protectionBuilder.SetDefaultKeyLifetime(TimeSpan.FromDays(keyLifetimeDays.Value));
     }
 
     var keyDirectory = dataProtectionSection.GetValue<string?>("KeyDirectory");
@@ -288,7 +286,7 @@ static void ConfigureDataProtection(WebApplicationBuilder builder)
         }
 
         Directory.CreateDirectory(resolvedPath);
-        protector.PersistKeysToFileSystem(new DirectoryInfo(resolvedPath));
+        protectionBuilder.PersistKeysToFileSystem(new DirectoryInfo(resolvedPath));
     }
 }
 

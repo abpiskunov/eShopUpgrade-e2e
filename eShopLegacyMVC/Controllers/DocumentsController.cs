@@ -14,6 +14,8 @@ using Microsoft.Net.Http.Headers;
 
 namespace eShopLegacyMVC.Controllers;
 
+#nullable enable
+
 public sealed class DocumentsController : Controller
 {
     private const string UploadSuccessKey = "DocumentsUploadSuccess";
