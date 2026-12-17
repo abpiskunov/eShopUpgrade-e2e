@@ -7,6 +7,7 @@ namespace eShopLegacyMVC.Controllers;
 [AllowAnonymous]
 [ApiExplorerSettings(IgnoreApi = true)]
 [Route("error")]
+[IgnoreAntiforgeryToken]
 public sealed class ErrorController : Controller
 {
     [AcceptVerbs("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS")]

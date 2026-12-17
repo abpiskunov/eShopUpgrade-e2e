@@ -10,6 +10,7 @@ using eShopLegacy.Common.Storage;
 using eShopLegacy.Utilities;
 using eShopLegacyMVC.Catalog;
 using eShopLegacyMVC.Controllers;
+using eShopLegacyMVC.Diagnostics;
 using eShopLegacyMVC.Identity;
 using eShopLegacyMVC.Session;
 using eShopLegacyMVC.Storage;
@@ -52,6 +53,8 @@ builder.Services.AddAntiforgery(options =>
     options.SuppressXFrameOptionsHeader = false;
 });
 
+builder.Services.Configure<DiagnosticsFailureProbeOptions>(builder.Configuration.GetSection("DiagnosticsFailureProbe"));
+
 builder.Services.Configure<RequestLocalizationOptions>(options =>
 {
     var culture = new CultureInfo("en-US");
@@ -69,6 +72,8 @@ ConfigureDataProtection(builder);
 var app = builder.Build();
 
 var localizationOptions = app.Services.GetRequiredService<IOptions<RequestLocalizationOptions>>().Value;
+
+app.UseDiagnosticsFailureProbe();
 
 if (!app.Environment.IsDevelopment())
 {
