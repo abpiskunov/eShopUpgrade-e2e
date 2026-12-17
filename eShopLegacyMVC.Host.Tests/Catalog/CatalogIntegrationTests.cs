@@ -7,10 +7,14 @@ using System.Net.Http;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using AngleSharp.Html.Parser;
+using eShopLegacy.Catalog.Infrastructure;
+using eShopLegacy.Catalog.Seeding;
+using eShopLegacy.Common.Messaging;
 using eShopLegacyMVC.Models;
 using eShopLegacyMVC.Services;
 using eShopLegacyMVC.ViewModel;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -92,20 +96,48 @@ public sealed class CatalogIntegrationTests
     [TestMethod]
     public async Task Catalog_Create_PublishesPersistedItemSnapshot()
     {
-        var queuePublisher = new RecordingCatalogItemQueuePublisher();
-        var catalogService = new CatalogServiceMock();
+        var databaseName = $"catalog-tests-{Guid.NewGuid():N}";
+        var sequenceSource = new InMemoryCatalogSequenceValueSource();
 
         using var factory = new CatalogHostApplicationFactory(
             configureModule: options =>
             {
                 options.UseMockData = true;
-                options.UseQueuePublisher(_ => queuePublisher);
             },
             configureServices: services =>
             {
                 services.RemoveAll<ICatalogService>();
-                services.AddSingleton<ICatalogService>(catalogService);
+
+                services.AddSingleton(sequenceSource);
+                services.AddSingleton<DbContextOptions<CatalogDbContext>>(_ =>
+                {
+                    var builder = new DbContextOptionsBuilder<CatalogDbContext>()
+                        .UseInMemoryDatabase(databaseName);
+                    return builder.Options;
+                });
+                services.AddScoped(provider =>
+                {
+                    var options = provider.GetRequiredService<DbContextOptions<CatalogDbContext>>();
+                    var context = new CatalogDbContext(options);
+                    var source = provider.GetRequiredService<InMemoryCatalogSequenceValueSource>();
+                    CatalogSequenceValueSourceRegistry.Set(context, source);
+                    return context;
+                });
+
+                services.AddScoped<ICatalogService, CatalogService>();
+                services.AddSingleton<PersistedCatalogItemQueuePublisher>();
+                services.AddSingleton<ICatalogItemQueuePublisher>(sp =>
+                    sp.GetRequiredService<PersistedCatalogItemQueuePublisher>());
             });
+
+        var queuePublisher = factory.Services.GetRequiredService<PersistedCatalogItemQueuePublisher>();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
+            context.CatalogBrands.Add(new CatalogBrand { Id = 2, Brand = "Test Brand" });
+            context.CatalogTypes.Add(new CatalogType { Id = 2, Type = "Test Type" });
+            context.SaveChanges();
+        }
 
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
         {
@@ -113,24 +145,31 @@ public sealed class CatalogIntegrationTests
         });
 
         var (token, _) = await AntiforgeryTokenExtractor.FetchAsync(client, "/catalog/create");
-        var form = BuildCreateForm(token, name: "Queue-Test Item", description: "Persist before publish");
+        var form = BuildCreateForm(token, name: "Queue-Test Item", description: "Persist before publish", pictureFileName: "queue.png");
         var response = await client.PostAsync("/catalog/create", new FormUrlEncodedContent(form));
 
         Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
         Assert.AreEqual("/catalog/index", response.Headers.Location?.OriginalString);
 
         Assert.AreEqual(1, queuePublisher.PublishedItems.Count);
-        var published = queuePublisher.Single();
-        Assert.IsTrue(published.Id > 0);
+        var published = queuePublisher.PublishedItems.Single();
+        Assert.IsTrue(published.Id > 0, "Catalog item ID was not generated.");
+        Assert.AreEqual("Queue-Test Item", published.Name);
+        Assert.AreEqual("Persist before publish", published.Description);
+        Assert.AreEqual(17.99m, published.Price);
+        Assert.AreEqual(2, published.CatalogBrandId);
+        Assert.AreEqual(2, published.CatalogTypeId);
+        Assert.AreEqual("queue.png", published.PictureFileName);
 
-        var persisted = catalogService.FindCatalogItem(published.Id);
-        Assert.IsNotNull(persisted);
-        Assert.AreEqual(persisted!.Name, published.Name);
+        using var verificationScope = factory.Services.CreateScope();
+        var verificationContext = verificationScope.ServiceProvider.GetRequiredService<CatalogDbContext>();
+        var persisted = verificationContext.CatalogItems.Single(ci => ci.Id == published.Id);
+        Assert.AreEqual(persisted.Name, published.Name);
         Assert.AreEqual(persisted.Description, published.Description);
         Assert.AreEqual(persisted.Price, published.Price);
         Assert.AreEqual(persisted.CatalogBrandId, published.CatalogBrandId);
         Assert.AreEqual(persisted.CatalogTypeId, published.CatalogTypeId);
-        Assert.AreEqual(persisted.AvailableStock, published.AvailableStock);
+        Assert.AreEqual(persisted.PictureFileName, published.PictureFileName);
     }
 
     private static Dictionary<string, string> BuildEditForm(string token, int id, string name)
@@ -152,7 +191,7 @@ public sealed class CatalogIntegrationTests
         };
     }
 
-    private static Dictionary<string, string> BuildCreateForm(string token, string name, string description)
+    private static Dictionary<string, string> BuildCreateForm(string token, string name, string description, string pictureFileName = "1.png")
     {
         return new Dictionary<string, string>
         {
@@ -162,6 +201,7 @@ public sealed class CatalogIntegrationTests
             ["Price"] = "17.99",
             ["CatalogBrandId"] = "2",
             ["CatalogTypeId"] = "2",
+            ["PictureFileName"] = pictureFileName,
             ["AvailableStock"] = "20",
             ["RestockThreshold"] = "2",
             ["MaxStockThreshold"] = "60",
