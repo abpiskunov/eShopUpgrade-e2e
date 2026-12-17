@@ -1,124 +1,110 @@
 using System;
 using System.IO;
-using System.Net;
-using System.Web;
-using System.Web.Mvc;
-using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
+using System.Threading;
+using System.Threading.Tasks;
+using eShopLegacy.Common.Storage;
 using eShopLegacyMVC.Controllers;
 using eShopLegacyMVC.Models;
 using eShopLegacyMVC.Services;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
 
-namespace eShopLegacyMVC.Test.Controllers
+namespace eShopLegacyMVC.Test.Controllers;
+
+[TestClass]
+public sealed class PicControllerTests
 {
-    [TestClass]
-    public class PicControllerTest
+    private PicController _controller = null!;
+    private Mock<ICatalogService> _catalogService = null!;
+    private Mock<IPictureStorage> _pictureStorage = null!;
+
+    [TestInitialize]
+    public void SetUp()
     {
-        private Mock<ICatalogService> _mockCatalogService;
-        private PicController _controller;
-        private Mock<HttpServerUtilityBase> _mockServer;
-        private Mock<HttpContextBase> _mockHttpContext;
-        private Mock<HttpRequestBase> _mockHttpRequest;
-
-        [TestInitialize]
-        public void Setup()
+        _catalogService = new Mock<ICatalogService>(MockBehavior.Strict);
+        _pictureStorage = new Mock<IPictureStorage>(MockBehavior.Strict);
+        _controller = new PicController(
+            _catalogService.Object,
+            _pictureStorage.Object,
+            NullLogger<PicController>.Instance)
         {
-            // Setup mock services
-            _mockCatalogService = new Mock<ICatalogService>();
-            
-            // Setup mock HTTP context
-            _mockHttpContext = new Mock<HttpContextBase>();
-            _mockHttpRequest = new Mock<HttpRequestBase>();
-            _mockServer = new Mock<HttpServerUtilityBase>();
-              // Setup controller with HttpContext
-            _controller = new PicController(_mockCatalogService.Object);
-            _controller.ControllerContext = new ControllerContext(
-                _mockHttpContext.Object,
-                new System.Web.Routing.RouteData(),
-                _controller);
-            
-            // Setup Server.MapPath - we need to set it through reflection since it's read-only
-            _mockHttpContext.Setup(c => c.Request).Returns(_mockHttpRequest.Object);
-            _mockHttpContext.Setup(c => c.Server).Returns(_mockServer.Object);
-            
-            // Set the controller's HttpContext instead of trying to set Server directly
-            var controllerContextType = typeof(ControllerContext);
-            var httpContextProperty = controllerContextType.GetProperty("HttpContext");
-            httpContextProperty.SetValue(_controller.ControllerContext, _mockHttpContext.Object);
-        }
-
-        [TestMethod]
-        public void Index_WithInvalidId_ReturnsBadRequest()
-        {
-            // Arrange
-            int invalidId = 0;
-
-            // Act
-            var result = _controller.Index(invalidId) as HttpStatusCodeResult;
-
-            // Assert
-            Assert.IsNotNull(result);
-            Assert.AreEqual((int)HttpStatusCode.BadRequest, result.StatusCode);
-        }
-
-        [TestMethod]
-        public void Index_WithNonExistingItem_ReturnsNotFound()
-        {
-            // Arrange
-            int nonExistingId = 999;
-            _mockCatalogService.Setup(s => s.FindCatalogItem(nonExistingId)).Returns((CatalogItem)null);
-
-            // Act
-            var result = _controller.Index(nonExistingId) as HttpNotFoundResult;
-
-            // Assert
-            Assert.IsNotNull(result);
-        }
-
-        [TestMethod]
-        public void Index_WithValidItem_ReturnsFileResult()
-        {
-            // This test requires special handling because it accesses the file system
-            // We'll need to create a mock file system or setup Server.MapPath to return a path that works
-
-            // Arrange
-            int validId = 1;
-            string testFileName = "testimage.png";
-            string webRoot = Path.Combine(Path.GetTempPath(), "testpics");
-            string testFilePath = Path.Combine(webRoot, testFileName);
-            
-            // Ensure test directory exists
-            Directory.CreateDirectory(webRoot);
-            
-            // Create a test file
-            byte[] testFileContent = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }; // PNG header
-            try
+            ControllerContext = new ControllerContext
             {
-                File.WriteAllBytes(testFilePath, testFileContent);
-
-                var catalogItem = new CatalogItem { Id = validId, Name = "Test Item", PictureFileName = testFileName };
-                _mockCatalogService.Setup(s => s.FindCatalogItem(validId)).Returns(catalogItem);
-                
-                // Setup Server.MapPath to return our test directory
-                _mockServer.Setup(s => s.MapPath(It.IsAny<string>())).Returns(webRoot);
-
-                // Act
-                var result = _controller.Index(validId) as FileContentResult;
-
-                // Assert
-                Assert.IsNotNull(result);
-                Assert.AreEqual("image/png", result.ContentType);
-                CollectionAssert.AreEqual(testFileContent, result.FileContents);
+                HttpContext = new DefaultHttpContext()
             }
-            finally
-            {
-                // Cleanup
-                if (File.Exists(testFilePath))
-                    File.Delete(testFilePath);
-                
-                if (Directory.Exists(webRoot))
-                    Directory.Delete(webRoot);
-            }
-        }
+        };
+    }
+
+    [TestMethod]
+    public async Task Index_InvalidItemId_ReturnsBadRequestAsync()
+    {
+        var result = await _controller.Index(0, CancellationToken.None);
+
+        Assert.IsInstanceOfType(result, typeof(BadRequestResult));
+    }
+
+    [TestMethod]
+    public async Task Index_ItemMissing_ReturnsNotFoundAsync()
+    {
+        _catalogService.Setup(s => s.FindCatalogItem(42)).Returns((CatalogItem?)null);
+
+        var result = await _controller.Index(42, CancellationToken.None);
+
+        Assert.IsInstanceOfType(result, typeof(NotFoundResult));
+    }
+
+    [TestMethod]
+    public async Task Index_MissingPictureFileName_ReturnsNotFoundAsync()
+    {
+        var item = new CatalogItem { Id = 5, PictureFileName = string.Empty };
+        _catalogService.Setup(s => s.FindCatalogItem(5)).Returns(item);
+
+        var result = await _controller.Index(5, CancellationToken.None);
+
+        Assert.IsInstanceOfType(result, typeof(NotFoundResult));
+        _pictureStorage.Verify(store => store.DownloadAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [TestMethod]
+    public async Task Index_DownloadsPictureAndInfersContentTypeAsync()
+    {
+        var item = new CatalogItem { Id = 7, PictureFileName = "poster.png" };
+        _catalogService.Setup(s => s.FindCatalogItem(7)).Returns(item);
+        var bytes = new byte[] { 0x01, 0x02, 0x03 };
+        var download = new StoredFileDownload("poster.png", "application/octet-stream", new MemoryStream(bytes), ownsStream: false);
+        _pictureStorage
+            .Setup(store => store.DownloadAsync("poster.png", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(download);
+
+        var result = await _controller.Index(7, CancellationToken.None) as FileStreamResult;
+
+        Assert.IsNotNull(result);
+        Assert.AreEqual("image/png", result.ContentType);
+        Assert.AreEqual(bytes.Length, await ReadLengthAsync(result.FileStream));
+        _pictureStorage.Verify(store => store.DownloadAsync("poster.png", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [TestMethod]
+    public async Task Index_ReturnsNotFoundWhenStorageMissingAsync()
+    {
+        var item = new CatalogItem { Id = 3, PictureFileName = "missing.jpg" };
+        _catalogService.Setup(s => s.FindCatalogItem(3)).Returns(item);
+        _pictureStorage
+            .Setup(store => store.DownloadAsync("missing.jpg", It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new FileNotFoundException());
+
+        var result = await _controller.Index(3, CancellationToken.None);
+
+        Assert.IsInstanceOfType(result, typeof(NotFoundResult));
+    }
+
+    private static async Task<int> ReadLengthAsync(Stream stream)
+    {
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer);
+        return (int)buffer.Length;
     }
 }
