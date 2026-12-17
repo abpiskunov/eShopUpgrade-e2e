@@ -141,7 +141,31 @@ END;";
     private static bool InstanceExists(string instanceName)
     {
         var result = RunLocalDbCommand($"info \"{instanceName}\"", treatNotFoundAsSuccess: true);
+        if (IsInstanceMissing(result))
+        {
+            return false;
+        }
+
         return result.exitCode == 0;
+    }
+
+    private static bool IsInstanceMissing((int exitCode, string output) result)
+    {
+        if (result.exitCode != 0)
+        {
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(result.output))
+        {
+            return false;
+        }
+
+        var normalized = result.output.ToLowerInvariant();
+        return normalized.Contains("doesn't exist") ||
+               normalized.Contains("does not exist") ||
+               normalized.Contains("not exist") ||
+               normalized.Contains("was not found");
     }
 
     private static bool TryResolveExecutable(out string? path)
