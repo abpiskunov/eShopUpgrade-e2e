@@ -12,9 +12,10 @@
 | --- | --- | --- | --- |
 | Legacy MVC host startup | EF6 initializer (disabled) | `eShopLegacyMVC.Legacy/Global.asax.cs:80-87` sets `Database.SetInitializer<ApplicationDbContext>(null);` so the rollback host cannot issue DDL. |
 | ASP.NET Core host startup | EF Core `LegacyIdentityDbContext` (no migrations) | `eShopLegacyMVC/Identity/IdentityServiceCollectionExtensions.cs` registers the DbContext for DI but never calls `Database.Migrate()`; the host relies on the shared schema and runs DML only. |
-| Identity schema owner | Ops-run Identity provisioning runbook | Work-item retained instructions (“Existing Identity schema provisioning stays separately controlled, with both web hosts unable to perform uncoordinated startup DDL”) designate the existing operations-run runbook as the sole schema writer during the overlap window. |
+| Identity schema provisioning | Operator-controlled existing runbook (owner confirmation required before deployment) | Work-item retained instructions require the existing Identity schema provisioning to stay separately controlled. This task keeps both hosts/tooling DML-only so the designated operator can continue to run the sanctioned writer; confirming which runbook owns the schema is a deployment prerequisite outside this change. |
 
 - Physical schema fingerprint: `.github/upgrades/scenarios/dotnet-version-upgrade/by-task/tsk-01ma090x6bj388x3vdfxdr5494/identity-schema-fingerprint.txt`. Captured by running `dotnet run --project tools/LegacyIdentityVerifier -- dump-schema --connection "Data Source=(LocalDb)\MSSQLLocalDB; Initial Catalog=Microsoft.eShopOnContainers.Services.IdentityDb; Integrated Security=True" --output <path>`, which interrogates the actual legacy database the hosts share. The SQL fixture and `IdentitySqlCompatibilityTests.SchemaFixtureMatchesLegacySnapshot` compare every column and non-primary-key index against this snapshot.
+- `tools/LegacyIdentityVerifier` only supports read-only fingerprints and password verification. The former `dump-legacy-schema` command (which could create schema using the application connection) has been removed so schema creation can run only through disposable fixtures explicitly provisioned by the test harness.
 - The disposable SQL fixture (`IdentitySchemaScripts`) mirrors that snapshot (column set, lengths and index names) so SQL compatibility tests exercise Core against the authoritative schema, not a hand-written substitute.
 
 ## Focused authentication tests
@@ -56,6 +57,6 @@ To rerun the compatibility suite (Windows only): `dotnet test eShopLegacyMVC.Hos
 
 ## Operations hand-off
 
-- Identity SQL schema changes remain under the pre-existing Ops-run Identity provisioning runbook. Both hosts keep `Database.SetInitializer` disabled / omit runtime migrations so only the sanctioned runbook can perform DDL.
+- Identity SQL schema changes remain under the operator-confirmed provisioning process outside this repository. Both hosts keep `Database.SetInitializer` disabled / omit runtime migrations so only that sanctioned writer can perform DDL.
 - Cross-host compatibility evidence lives in `IdentitySqlCompatibilityTests` logs; archive the `identity-authentication` scenario artefacts when final validation runs so ops can re-run them before cutover.
 - Final composition must still configure a shared ASP.NET Core data-protection key ring so cookies issued by one Core instance survive restarts/scale-out. That work happens in the composition task once the hosts run side-by-side.

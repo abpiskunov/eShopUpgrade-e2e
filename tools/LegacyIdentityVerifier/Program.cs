@@ -5,7 +5,6 @@ using System.Data.SqlClient;
 using System.IO;
 using Microsoft.AspNet.Identity;
 using Microsoft.AspNet.Identity.EntityFramework;
-using eShopLegacyMVC.Models;
 
 namespace LegacyIdentityVerifier;
 
@@ -13,7 +12,6 @@ internal static class Program
 {
     private const string VerifyPasswordCommand = "verify-password";
     private const string DumpSchemaCommand = "dump-schema";
-    private const string DumpLegacySchemaCommand = "dump-legacy-schema";
 
     static Program()
     {
@@ -36,7 +34,6 @@ internal static class Program
             {
                 VerifyPasswordCommand => VerifyPassword(options),
                 DumpSchemaCommand => DumpSchema(options),
-                DumpLegacySchemaCommand => DumpLegacySchema(options),
                 _ => Fail($"Unknown command '{command}'.")
             };
         }
@@ -74,26 +71,6 @@ internal static class Program
         var output = options.TryGetValue("output", out var path) ? path : null;
 
         var fingerprint = SchemaFingerprintGenerator.Generate(connection);
-        if (!string.IsNullOrWhiteSpace(output))
-        {
-            File.WriteAllText(output!, fingerprint);
-        }
-        else
-        {
-            Console.WriteLine(fingerprint);
-        }
-
-        return 0;
-    }
-
-    private static int DumpLegacySchema(Dictionary<string, string> options)
-    {
-        var output = options.TryGetValue("output", out var path) ? path : null;
-        Database.SetInitializer(new CreateDatabaseIfNotExists<ApplicationDbContext>());
-        using var context = new ApplicationDbContext();
-        context.Database.Initialize(false);
-        var fingerprint = SchemaFingerprintGenerator.Generate(context.Database.Connection.ConnectionString);
-
         if (!string.IsNullOrWhiteSpace(output))
         {
             File.WriteAllText(output!, fingerprint);
