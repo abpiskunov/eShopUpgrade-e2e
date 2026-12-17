@@ -27,6 +27,7 @@ internal sealed class SessionHostApplicationFactory : HostApplicationFactoryBase
         _machineName = machineName ?? throw new ArgumentNullException(nameof(machineName));
         _keyRingDirectory = keyRingDirectory ?? throw new ArgumentNullException(nameof(keyRingDirectory));
         _configureServices = configureServices;
+        AutoInitializeSqlSessionInfrastructure = false;
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)

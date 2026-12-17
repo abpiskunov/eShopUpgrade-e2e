@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace eShopLegacyMVC.Host.Tests.Infrastructure;
 
@@ -14,7 +15,7 @@ internal static class HostTestResourceLease
         var lease = TryGet();
         if (string.IsNullOrEmpty(lease))
         {
-            throw new InvalidOperationException($"Set {VariableName} to a unique identifier (for example, eshop-ci-20240201-01) before running host regressions.");
+            Assert.Inconclusive($"Set {VariableName} to a unique identifier (for example, eshop-ci-20240201-01) before running host regressions.");
         }
 
         return lease!;

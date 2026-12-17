@@ -19,6 +19,7 @@ internal sealed class CatalogHostApplicationFactory : HostApplicationFactoryBase
     {
         _configureModule = configureModule;
         _configureServices = configureServices;
+        AutoInitializeSqlSessionInfrastructure = false;
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)

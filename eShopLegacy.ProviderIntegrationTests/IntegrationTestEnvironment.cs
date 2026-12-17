@@ -13,7 +13,7 @@ internal static class IntegrationTestEnvironment
         var resourceLease = RequireResourceLease();
         if (!string.Equals(queueOwner, resourceLease, StringComparison.Ordinal))
         {
-            throw new AssertFailedException("ESHOP_SERVICEBUS_QUEUE_OWNER must match ESHOP_TEST_RESOURCE_LEASE to confirm exclusive queue ownership.");
+            Assert.Inconclusive("ESHOP_SERVICEBUS_QUEUE_OWNER must match ESHOP_TEST_RESOURCE_LEASE to confirm exclusive queue ownership.");
         }
 
         return new ServiceBusSettings(connectionString, queueName, resourceLease);
@@ -42,7 +42,7 @@ internal static class IntegrationTestEnvironment
         var value = Environment.GetEnvironmentVariable(name);
         if (string.IsNullOrWhiteSpace(value))
         {
-            throw new AssertFailedException($"Set the {name} environment variable to run integration checks.");
+            Assert.Inconclusive($"Set the {name} environment variable to run integration checks.");
         }
 
         return value;

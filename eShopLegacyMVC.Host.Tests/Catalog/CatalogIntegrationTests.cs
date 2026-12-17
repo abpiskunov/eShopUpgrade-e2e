@@ -357,28 +357,10 @@ public sealed class CatalogIntegrationTests
     [TestMethod]
     public async Task Catalog_Create_InvalidModel_DoesNotPublish()
     {
-        var databaseName = $"catalog-tests-{Guid.NewGuid():N}";
-
         using var factory = new CatalogHostApplicationFactory(
-            configureModule: options =>
-            {
-                options.UseMockData = true;
-            },
+            configureModule: options => options.UseMockData = true,
             configureServices: services =>
             {
-                services.RemoveAll<ICatalogService>();
-                services.AddSingleton<DbContextOptions<CatalogDbContext>>(_ =>
-                {
-                    var builder = new DbContextOptionsBuilder<CatalogDbContext>()
-                        .UseInMemoryDatabase(databaseName);
-                    return builder.Options;
-                });
-                services.AddScoped(provider =>
-                {
-                    var options = provider.GetRequiredService<DbContextOptions<CatalogDbContext>>();
-                    return new CatalogDbContext(options);
-                });
-                services.AddScoped<ICatalogService, CatalogService>();
                 services.AddSingleton<PersistedCatalogItemQueuePublisher>();
                 services.AddSingleton<ICatalogItemQueuePublisher>(sp =>
                     sp.GetRequiredService<PersistedCatalogItemQueuePublisher>());
@@ -397,25 +379,10 @@ public sealed class CatalogIntegrationTests
     [TestMethod]
     public async Task Catalog_Create_WhenPublishFails_ShowsErrorOnDetails()
     {
-        var databaseName = $"catalog-tests-{Guid.NewGuid():N}";
-
         using var factory = new CatalogHostApplicationFactory(
             configureModule: options => options.UseMockData = true,
             configureServices: services =>
             {
-                services.RemoveAll<ICatalogService>();
-                services.AddSingleton<DbContextOptions<CatalogDbContext>>(_ =>
-                {
-                    var builder = new DbContextOptionsBuilder<CatalogDbContext>()
-                        .UseInMemoryDatabase(databaseName);
-                    return builder.Options;
-                });
-                services.AddScoped(provider =>
-                {
-                    var options = provider.GetRequiredService<DbContextOptions<CatalogDbContext>>();
-                    return new CatalogDbContext(options);
-                });
-                services.AddScoped<ICatalogService, CatalogService>();
                 services.AddSingleton<FailingCatalogItemQueuePublisher>();
                 services.AddSingleton<ICatalogItemQueuePublisher>(sp =>
                     sp.GetRequiredService<FailingCatalogItemQueuePublisher>());
@@ -572,15 +539,12 @@ public sealed class CatalogIntegrationTests
 
         public int? LastPersistedCatalogItemId { get; private set; }
 
-        public async Task PublishAsync(CatalogItem catalogItem, CancellationToken cancellationToken = default)
+        public Task PublishAsync(CatalogItem catalogItem, CancellationToken cancellationToken = default)
         {
             using var scope = _scopeFactory.CreateScope();
-            var context = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
-            var exists = await context.CatalogItems.AsNoTracking()
-                .AnyAsync(item => item.Id == catalogItem.Id, cancellationToken)
-                .ConfigureAwait(false);
-
-            if (!exists)
+            var catalogService = scope.ServiceProvider.GetRequiredService<ICatalogService>();
+            var persisted = catalogService.FindCatalogItem(catalogItem.Id);
+            if (persisted == null)
             {
                 throw new InvalidOperationException($"Catalog item {catalogItem.Id} was not persisted before publish.");
             }

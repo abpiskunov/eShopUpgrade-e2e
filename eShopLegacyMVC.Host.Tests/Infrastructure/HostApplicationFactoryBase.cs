@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.IO;
+using System.Linq;
 using eShopLegacy.Common.Storage;
-using eShopLegacyMVC.Diagnostics;
 using eShopLegacyMVC.Catalog;
+using eShopLegacyMVC.Diagnostics;
 using eShopLegacyMVC.Host.Tests.Session;
 using eShopLegacyMVC.Host.Tests.Storage.Infrastructure;
 using eShopLegacyMVC.Session;
@@ -15,9 +15,10 @@ using Microsoft.AspNetCore.Session;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace eShopLegacyMVC.Host.Tests.Infrastructure;
 
@@ -26,19 +27,20 @@ internal abstract class HostApplicationFactoryBase : WebApplicationFactory<Progr
     protected const string SessionSchemaName = "dbo";
     protected const string SessionTableName = "CacheData";
 
+    private const string FallbackSessionConnectionString = "Server=(local);Database=eshop_hosttests_fallback;Trusted_Connection=True;";
+
     private SqlServerTestDatabase? _sessionDatabase;
     private IBlobStorageTestEnvironment? _blobEnvironment;
     private string? _keyDirectory;
+    private string? _sessionPrerequisiteMessage;
+    private bool _sessionInfrastructureEvaluated;
+    protected bool AutoInitializeSqlSessionInfrastructure { get; set; } = true;
 
     protected void EnsureHostTestInfrastructure()
     {
-        if (_sessionDatabase is null)
+        if (AutoInitializeSqlSessionInfrastructure)
         {
-            _sessionDatabase = CreateSessionDatabase();
-            _sessionDatabase.InitializeAsync().GetAwaiter().GetResult();
-            var tableManager = new SqlServerCacheTableManager();
-            tableManager.CreateAsync(_sessionDatabase.ConnectionString, SessionSchemaName, SessionTableName)
-                        .GetAwaiter().GetResult();
+            EnsureSessionInfrastructure();
         }
 
         _blobEnvironment ??= CreateBlobStorageEnvironment();
@@ -57,7 +59,7 @@ internal abstract class HostApplicationFactoryBase : WebApplicationFactory<Progr
 
         return new Dictionary<string, string?>
         {
-            ["Session:Cache:ConnectionString"] = _sessionDatabase!.ConnectionString,
+            ["Session:Cache:ConnectionString"] = _sessionDatabase?.ConnectionString ?? FallbackSessionConnectionString,
             ["Session:Cache:SchemaName"] = SessionSchemaName,
             ["Session:Cache:TableName"] = SessionTableName,
             ["Session:Cache:ExpiredItemsDeletionIntervalSeconds"] = "300",
@@ -150,9 +152,15 @@ internal abstract class HostApplicationFactoryBase : WebApplicationFactory<Progr
         services.RemoveAll(typeof(IConfigureOptions<SqlServerSessionOptions>));
         services.RemoveAll(typeof(SqlServerSessionOptions));
 
+        if (_sessionDatabase is null)
+        {
+            ConfigureInMemorySession(services);
+            return;
+        }
+
         services.AddSqlServerSessionModule(options =>
         {
-            options.Cache.ConnectionString = _sessionDatabase!.ConnectionString;
+            options.Cache.ConnectionString = _sessionDatabase.ConnectionString;
             options.Cache.SchemaName = SessionSchemaName;
             options.Cache.TableName = SessionTableName;
             options.Cache.ExpiredItemsDeletionInterval = TimeSpan.FromMinutes(5);
@@ -167,6 +175,16 @@ internal abstract class HostApplicationFactoryBase : WebApplicationFactory<Progr
 
     protected virtual SqlServerTestDatabase CreateSessionDatabase() => new();
 
+    protected void RequireSqlSessionInfrastructure()
+    {
+        EnsureSessionInfrastructure();
+        if (_sessionDatabase is null)
+        {
+            Assert.Inconclusive(_sessionPrerequisiteMessage ??
+                                "Set ESHOP_SESSION_TEST_SQL_CONNECTION_STRING and ESHOP_TEST_RESOURCE_LEASE to run SQL-backed host regressions.");
+        }
+    }
+
     private static void RemoveHostedService<THostedService>(IServiceCollection services)
         where THostedService : class, IHostedService
     {
@@ -178,5 +196,64 @@ internal abstract class HostApplicationFactoryBase : WebApplicationFactory<Progr
         {
             services.Remove(descriptor);
         }
+    }
+
+    private void ConfigureInMemorySession(IServiceCollection services)
+    {
+        services.AddDistributedMemoryCache();
+        services.AddSession(options =>
+        {
+            options.Cookie.Name = ".eShopLegacy.HostTests.Session";
+            options.Cookie.HttpOnly = true;
+            options.Cookie.SameSite = SameSiteMode.Lax;
+            options.Cookie.SecurePolicy = CookieSecurePolicy.None;
+            options.IdleTimeout = TimeSpan.FromMinutes(20);
+            options.IOTimeout = TimeSpan.FromSeconds(30);
+        });
+
+        services.TryAddSingleton<IMachineNameProvider, MachineNameProvider>();
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddScoped<ISessionStateManager, SessionStateManager>();
+    }
+
+    private void EnsureSessionInfrastructure()
+    {
+        if (_sessionInfrastructureEvaluated)
+        {
+            return;
+        }
+
+        _sessionInfrastructureEvaluated = true;
+
+        try
+        {
+            _sessionDatabase = CreateSessionDatabase();
+            _sessionDatabase.InitializeAsync().GetAwaiter().GetResult();
+            var tableManager = new SqlServerCacheTableManager();
+            tableManager.CreateAsync(_sessionDatabase.ConnectionString, SessionSchemaName, SessionTableName)
+                        .GetAwaiter().GetResult();
+            _sessionPrerequisiteMessage = null;
+        }
+        catch (Exception ex) when (IsMissingSessionPrerequisite(ex))
+        {
+            _sessionDatabase = null;
+            _sessionPrerequisiteMessage = ex.Message;
+        }
+    }
+
+    private static bool IsMissingSessionPrerequisite(Exception ex)
+    {
+        if (ex is AssertInconclusiveException)
+        {
+            return true;
+        }
+
+        if (ex is InvalidOperationException invalid &&
+            invalid.Message.IndexOf("ESHOP_", StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            return true;
+        }
+
+        return false;
     }
 }

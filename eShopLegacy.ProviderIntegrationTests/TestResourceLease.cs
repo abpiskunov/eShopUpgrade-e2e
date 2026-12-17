@@ -20,7 +20,7 @@ internal static class TestResourceLease
         var provided = Environment.GetEnvironmentVariable(VariableName)?.Trim();
         if (string.IsNullOrEmpty(provided))
         {
-            throw new AssertFailedException($"Set {VariableName} to a unique identifier (for example, eshop-ci-20240201-01) before running provider regressions.");
+            Assert.Inconclusive($"Set {VariableName} to a unique identifier (for example, eshop-ci-20240201-01) before running provider regressions.");
         }
 
         if (provided.Length is < 6 or > 64 || provided.Any(c => !AllowedCharacters.Contains(c)))

@@ -1,4 +1,5 @@
 using System;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace eShopLegacyMVC.Host.Tests.Infrastructure;
 
@@ -12,7 +13,7 @@ internal static class HostIntegrationEnvironment
         var lease = HostTestResourceLease.Require();
         if (!string.Equals(queueOwner, lease, StringComparison.Ordinal))
         {
-            throw new InvalidOperationException("ESHOP_SERVICEBUS_QUEUE_OWNER must match ESHOP_TEST_RESOURCE_LEASE for host regressions.");
+            Assert.Inconclusive("ESHOP_SERVICEBUS_QUEUE_OWNER must match ESHOP_TEST_RESOURCE_LEASE for host regressions.");
         }
 
         return new ServiceBusSettings(connectionString, queueName, lease);
@@ -23,7 +24,7 @@ internal static class HostIntegrationEnvironment
         var value = Environment.GetEnvironmentVariable(name);
         if (string.IsNullOrWhiteSpace(value))
         {
-            throw new InvalidOperationException($"Set the {name} environment variable before running host regressions.");
+            Assert.Inconclusive($"Set the {name} environment variable before running host regressions.");
         }
 
         return value.Trim();

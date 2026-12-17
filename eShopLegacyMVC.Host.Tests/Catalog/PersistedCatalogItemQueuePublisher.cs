@@ -2,10 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using eShopLegacy.Catalog.Infrastructure;
 using eShopLegacy.Common.Messaging;
 using eShopLegacyMVC.Models;
-using Microsoft.EntityFrameworkCore;
+using eShopLegacyMVC.Services;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace eShopLegacyMVC.Host.Tests.Catalog;
@@ -30,12 +29,12 @@ internal sealed class PersistedCatalogItemQueuePublisher : ICatalogItemQueuePubl
         }
 
         using var scope = _scopeFactory.CreateScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
-
-        var persisted = await dbContext.CatalogItems
-            .AsNoTracking()
-            .SingleAsync(i => i.Id == catalogItem.Id, cancellationToken)
-            .ConfigureAwait(false);
+        var catalogService = scope.ServiceProvider.GetRequiredService<ICatalogService>();
+        var persisted = catalogService.FindCatalogItem(catalogItem.Id);
+        if (persisted == null)
+        {
+            throw new InvalidOperationException($"Catalog item {catalogItem.Id} was not persisted before publish.");
+        }
 
         var snapshot = new CatalogItemSnapshot(
             persisted.Id,

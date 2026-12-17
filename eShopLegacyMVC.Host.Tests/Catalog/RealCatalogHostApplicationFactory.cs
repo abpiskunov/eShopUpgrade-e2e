@@ -23,11 +23,13 @@ internal sealed class RealCatalogHostApplicationFactory : HostApplicationFactory
         _catalogConnectionString = catalogConnectionString;
         _serviceBus = serviceBus;
         _configureQueue = configureQueue;
+        AutoInitializeSqlSessionInfrastructure = false;
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         EnsureHostTestInfrastructure();
+        RequireSqlSessionInfrastructure();
 
         builder.ConfigureAppConfiguration((_, configuration) =>
         {

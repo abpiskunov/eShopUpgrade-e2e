@@ -18,6 +18,7 @@ internal sealed class StorageHostApplicationFactory : HostApplicationFactoryBase
     {
         _configureServices = configureServices;
         _providedEnvironment = environment;
+        AutoInitializeSqlSessionInfrastructure = false;
     }
 
     public IBlobStorageTestEnvironment Environment
