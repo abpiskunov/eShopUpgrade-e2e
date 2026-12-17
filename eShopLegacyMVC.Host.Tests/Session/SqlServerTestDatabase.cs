@@ -13,13 +13,15 @@ internal sealed class SqlServerTestDatabase : IAsyncDisposable
     private readonly string _dataSource;
     private bool _isRunning;
 
-    public SqlServerTestDatabase(string? databasePrefix = null, bool requireLease = true)
+    public SqlServerTestDatabase(string? databasePrefix = null, bool requireLease = true, string? baseConnectionString = null)
     {
         var lease = requireLease ? HostTestResourceLease.Require() : HostTestResourceLease.TryGet();
         _leaseSegment = string.IsNullOrWhiteSpace(lease) ? "local" : lease!;
         var prefix = string.IsNullOrWhiteSpace(databasePrefix) ? "eshop_session" : databasePrefix.Trim();
         _databaseName = $"{prefix}_{_leaseSegment}_{Guid.NewGuid():N}";
-        var connectionString = Environment.GetEnvironmentVariable("ESHOP_SESSION_TEST_SQL_CONNECTION_STRING");
+        var connectionString = string.IsNullOrWhiteSpace(baseConnectionString)
+            ? Environment.GetEnvironmentVariable("ESHOP_SESSION_TEST_SQL_CONNECTION_STRING")
+            : baseConnectionString;
         if (string.IsNullOrWhiteSpace(connectionString))
         {
             throw new InvalidOperationException(
@@ -75,34 +77,51 @@ internal sealed class SqlServerTestDatabase : IAsyncDisposable
 
     private async Task EnsureDatabaseAsync()
     {
-        await using var connection = new SqlConnection(_masterConnectionString);
-        await connection.OpenAsync();
+        Log($"Creating database '{_databaseName}' on '{_dataSource}'.");
+        try
+        {
+            await using var connection = new SqlConnection(_masterConnectionString);
+            await connection.OpenAsync();
 
-        await using var command = connection.CreateCommand();
-        command.CommandText = $"""
-            CREATE DATABASE [{_databaseName}];
-            """;
-        await command.ExecuteNonQueryAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"""
+                CREATE DATABASE [{_databaseName}];
+                """;
+            await command.ExecuteNonQueryAsync();
 
-        _isRunning = true;
-        Log($"Created database '{_databaseName}' on '{_dataSource}'.");
+            _isRunning = true;
+            Log($"Created database '{_databaseName}' on '{_dataSource}'.");
+        }
+        catch (Exception ex)
+        {
+            Log($"Failed to create database '{_databaseName}' on '{_dataSource}': {ex.Message}");
+            throw;
+        }
     }
 
     private async Task DropDatabaseAsync()
     {
-        await using var connection = new SqlConnection(_masterConnectionString);
-        await connection.OpenAsync();
+        try
+        {
+            await using var connection = new SqlConnection(_masterConnectionString);
+            await connection.OpenAsync();
 
-        await using var command = connection.CreateCommand();
-        command.CommandText = $"""
-            IF DB_ID(N'{_databaseName}') IS NOT NULL
-            BEGIN
-                ALTER DATABASE [{_databaseName}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
-                DROP DATABASE [{_databaseName}];
-            END
-            """;
-        await command.ExecuteNonQueryAsync();
-        Log($"Dropped database '{_databaseName}' on '{_dataSource}'.");
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"""
+                IF DB_ID(N'{_databaseName}') IS NOT NULL
+                BEGIN
+                    ALTER DATABASE [{_databaseName}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
+                    DROP DATABASE [{_databaseName}];
+                END
+                """;
+            await command.ExecuteNonQueryAsync();
+            Log($"Dropped database '{_databaseName}' on '{_dataSource}'.");
+        }
+        catch (Exception ex)
+        {
+            Log($"Failed to drop database '{_databaseName}' on '{_dataSource}': {ex.Message}");
+            throw;
+        }
     }
 
     private static void Log(string message)

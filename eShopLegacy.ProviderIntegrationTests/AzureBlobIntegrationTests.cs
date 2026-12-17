@@ -53,8 +53,12 @@ public sealed class AzureBlobIntegrationTests
         }
         finally
         {
-            var deleted = await DeleteBlobAsync(settings.ConnectionString, settings.DocumentContainer, name, token);
-            Log($"[DocumentStorage_RoundTripsBytesAndOverwrite] cleanup container={settings.DocumentContainer}, name={name}, deleted={deleted}");
+            await LogBlobCleanupAsync(
+                "DocumentStorage_RoundTripsBytesAndOverwrite",
+                settings.ConnectionString,
+                settings.DocumentContainer,
+                name,
+                token);
         }
     }
 
@@ -84,8 +88,12 @@ public sealed class AzureBlobIntegrationTests
         finally
         {
             var normalized = FileNameNormalizer.Normalize(name);
-            var deleted = await DeleteBlobAsync(settings.ConnectionString, settings.PictureContainer, normalized, token);
-            Log($"[PictureStorage_UploadsAndDownloadsNormalizedNames] cleanup container={settings.PictureContainer}, name={normalized}, deleted={deleted}");
+            await LogBlobCleanupAsync(
+                "PictureStorage_UploadsAndDownloadsNormalizedNames",
+                settings.ConnectionString,
+                settings.PictureContainer,
+                normalized,
+                token);
         }
     }
 
@@ -121,10 +129,18 @@ public sealed class AzureBlobIntegrationTests
         }
         finally
         {
-            var firstDeleted = await DeleteBlobAsync(settings.ConnectionString, settings.DocumentContainer, normalizedFirst, token);
-            Log($"[DocumentStorage_ListsNormalizedBasenames] cleanup container={settings.DocumentContainer}, name={normalizedFirst}, deleted={firstDeleted}");
-            var secondDeleted = await DeleteBlobAsync(settings.ConnectionString, settings.DocumentContainer, normalizedSecond, token);
-            Log($"[DocumentStorage_ListsNormalizedBasenames] cleanup container={settings.DocumentContainer}, name={normalizedSecond}, deleted={secondDeleted}");
+            await LogBlobCleanupAsync(
+                "DocumentStorage_ListsNormalizedBasenames",
+                settings.ConnectionString,
+                settings.DocumentContainer,
+                normalizedFirst,
+                token);
+            await LogBlobCleanupAsync(
+                "DocumentStorage_ListsNormalizedBasenames",
+                settings.ConnectionString,
+                settings.DocumentContainer,
+                normalizedSecond,
+                token);
         }
     }
 
@@ -154,6 +170,19 @@ public sealed class AzureBlobIntegrationTests
         var client = new BlobContainerClient(connectionString, container);
         var response = await client.DeleteBlobIfExistsAsync(name, cancellationToken: token);
         return response.Value;
+    }
+
+    private async Task LogBlobCleanupAsync(string scenario, string connectionString, string container, string name, CancellationToken token)
+    {
+        try
+        {
+            var deleted = await DeleteBlobAsync(connectionString, container, name, token);
+            Log($"[{scenario}] cleanup container={container}, name={name}, deleted={deleted}");
+        }
+        catch (Exception ex)
+        {
+            Log($"[{scenario}] cleanupFailed container={container}, name={name}, error={ex.Message}");
+        }
     }
 
     private void Log(string message)

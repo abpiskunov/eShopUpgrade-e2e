@@ -224,20 +224,33 @@ public sealed class CatalogIntegrationTests
         var (token, _) = await AntiforgeryTokenExtractor.FetchAsync(hostClient, "/catalog/create");
         var uniqueMarker = $"real-{serviceBus.LeaseId}-{Guid.NewGuid():N}";
         var form = CatalogFormData.BuildCreateForm(token, uniqueMarker, "real provider run", pictureFileName: $"{uniqueMarker}.png");
+        var expectedDescription = form["Description"];
+        var expectedPrice = decimal.Parse(form["Price"], CultureInfo.InvariantCulture);
+        var expectedBrandId = int.Parse(form["CatalogBrandId"], CultureInfo.InvariantCulture);
+        var expectedTypeId = int.Parse(form["CatalogTypeId"], CultureInfo.InvariantCulture);
+        var expectedPictureFileName = form["PictureFileName"];
         var response = await hostClient.PostAsync("/catalog/create", new FormUrlEncodedContent(form));
         Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
 
         using var publishCts = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         var received = await ReceiveForLeaseAsync(receiver, serviceBus.LeaseId, uniqueMarker, publishCts.Token);
         Assert.IsNotNull(received, "Expected Service Bus to contain the new catalog item snapshot.");
+        object? cleanupCatalogItemId = null;
         try
         {
             Assert.AreEqual(CatalogItemQueueOptions.DefaultSubject, received!.Subject, "Unexpected queue subject.");
             Assert.AreEqual("application/json", received.ContentType, true, CultureInfo.InvariantCulture);
             using var document = JsonDocument.Parse(received!.Body);
-            Assert.AreEqual(uniqueMarker, document.RootElement.GetProperty("Name").GetString());
-            var persistedId = document.RootElement.GetProperty("Id").GetInt32();
+            var payload = document.RootElement;
+            Assert.AreEqual(uniqueMarker, payload.GetProperty("Name").GetString());
+            Assert.AreEqual(expectedDescription, payload.GetProperty("Description").GetString(), "Queue payload Description diverged from submitted form.");
+            Assert.AreEqual(expectedPrice, payload.GetProperty("Price").GetDecimal(), "Queue payload Price diverged from submitted form.");
+            Assert.AreEqual(expectedBrandId, payload.GetProperty("CatalogBrandId").GetInt32(), "Queue payload CatalogBrandId diverged from submitted form.");
+            Assert.AreEqual(expectedTypeId, payload.GetProperty("CatalogTypeId").GetInt32(), "Queue payload CatalogTypeId diverged from submitted form.");
+            Assert.AreEqual(expectedPictureFileName, payload.GetProperty("PictureFileName").GetString(), "Queue payload PictureFileName diverged from submitted form.");
+            var persistedId = payload.GetProperty("Id").GetInt32();
             Assert.IsTrue(received.ApplicationProperties.TryGetValue("catalogItemId", out var catalogItemId), "Missing catalogItemId application property.");
+            cleanupCatalogItemId = catalogItemId;
             Assert.AreEqual(persistedId, Convert.ToInt32(catalogItemId, CultureInfo.InvariantCulture), "catalogItemId property did not match SQL record.");
 
             var dbOptions = new DbContextOptionsBuilder<CatalogDbContext>()
@@ -247,14 +260,27 @@ public sealed class CatalogIntegrationTests
             var persisted = await context.CatalogItems.AsNoTracking()
                 .SingleAsync(i => i.Id == persistedId, publishCts.Token);
             Assert.AreEqual(uniqueMarker, persisted.Name);
-            Assert.AreEqual("real provider run", persisted.Description);
+            Assert.AreEqual(expectedDescription, persisted.Description);
+            Assert.AreEqual(expectedPrice, persisted.Price);
+            Assert.AreEqual(expectedBrandId, persisted.CatalogBrandId);
+            Assert.AreEqual(expectedTypeId, persisted.CatalogTypeId);
+            Assert.AreEqual(expectedPictureFileName, persisted.PictureFileName);
             Log($"[ServiceBusReceipt] queue={serviceBus.QueueName}, lease={serviceBus.LeaseId}, subject={received.Subject}, contentType={received.ContentType}, catalogItemId={persistedId}");
         }
         finally
         {
             if (received != null)
             {
-                await receiver.CompleteMessageAsync(received, publishCts.Token);
+                try
+                {
+                    await receiver.CompleteMessageAsync(received, publishCts.Token);
+                    Log($"[ServiceBusCleanup] queue={serviceBus.QueueName}, lease={serviceBus.LeaseId}, catalogItemId={cleanupCatalogItemId ?? "(missing)"}, completed=True");
+                }
+                catch (Exception ex)
+                {
+                    Log($"[ServiceBusCleanup] queue={serviceBus.QueueName}, lease={serviceBus.LeaseId}, catalogItemId={cleanupCatalogItemId ?? "(missing)"}, completed=False, error={ex.Message}");
+                    throw;
+                }
             }
         }
     }

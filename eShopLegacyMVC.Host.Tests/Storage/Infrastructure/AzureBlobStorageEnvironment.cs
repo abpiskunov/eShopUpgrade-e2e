@@ -27,10 +27,29 @@ internal sealed class AzureBlobStorageEnvironment : IBlobStorageTestEnvironment
         _documentContainerClient = new BlobContainerClient(ConnectionString, DocumentContainerName);
         _pictureContainerClient = new BlobContainerClient(ConnectionString, PictureContainerName);
 
-        _documentContainerClient.CreateIfNotExists();
-        Log($"Provisioned document container '{DocumentContainerName}'.");
-        _pictureContainerClient.CreateIfNotExists();
-        Log($"Provisioned picture container '{PictureContainerName}'.");
+        Log($"Creating document container '{DocumentContainerName}'.");
+        try
+        {
+            _documentContainerClient.CreateIfNotExists();
+            Log($"Provisioned document container '{DocumentContainerName}'.");
+        }
+        catch (Exception ex)
+        {
+            Log($"Failed to create document container '{DocumentContainerName}': {ex.Message}");
+            throw;
+        }
+
+        Log($"Creating picture container '{PictureContainerName}'.");
+        try
+        {
+            _pictureContainerClient.CreateIfNotExists();
+            Log($"Provisioned picture container '{PictureContainerName}'.");
+        }
+        catch (Exception ex)
+        {
+            Log($"Failed to create picture container '{PictureContainerName}': {ex.Message}");
+            throw;
+        }
 
         DocumentStorage = new AzureBlobDocumentStorage(new DocumentBlobStorageOptions
         {
@@ -86,10 +105,25 @@ internal sealed class AzureBlobStorageEnvironment : IBlobStorageTestEnvironment
 
     public void Dispose()
     {
-        var docDeleted = _documentContainerClient.DeleteIfExists();
-        Log($"Deleted document container '{DocumentContainerName}' (removed: {docDeleted.Value}).");
-        var picDeleted = _pictureContainerClient.DeleteIfExists();
-        Log($"Deleted picture container '{PictureContainerName}' (removed: {picDeleted.Value}).");
+        try
+        {
+            var docDeleted = _documentContainerClient.DeleteIfExists();
+            Log($"Deleted document container '{DocumentContainerName}' (removed: {docDeleted.Value}).");
+        }
+        catch (Exception ex)
+        {
+            Log($"Failed to delete document container '{DocumentContainerName}': {ex.Message}");
+        }
+
+        try
+        {
+            var picDeleted = _pictureContainerClient.DeleteIfExists();
+            Log($"Deleted picture container '{PictureContainerName}' (removed: {picDeleted.Value}).");
+        }
+        catch (Exception ex)
+        {
+            Log($"Failed to delete picture container '{PictureContainerName}': {ex.Message}");
+        }
         GC.SuppressFinalize(this);
     }
 

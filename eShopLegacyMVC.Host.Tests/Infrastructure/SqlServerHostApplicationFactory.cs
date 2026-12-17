@@ -64,5 +64,6 @@ internal sealed class SqlServerHostApplicationFactory : HostApplicationFactoryBa
         db.Database.EnsureCreated();
     }
 
-    protected override SqlServerTestDatabase CreateSessionDatabase() => new(requireLease: false);
+    protected override SqlServerTestDatabase CreateSessionDatabase() =>
+        new(databasePrefix: "eshop_session_identity", requireLease: false, baseConnectionString: _connectionString);
 }

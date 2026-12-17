@@ -17,6 +17,7 @@ These settings make the provider/host regressions reproducible on Windows and Li
 - Every Service Bus message body includes both the lease id and a per-test unique marker in at least one of the serialized fields (`Name`, `Description`, `PictureFileName`, or `PictureUri`). The receivers run in PeekLock mode, abandon non-matching messages, and complete only the message whose payload contains both markers plus the expected subject/content-type. No ReceiveAndDelete purge remains in the fixtures.
 - When recording evidence, capture the sanitized receipt: queue name, message `Subject`, `ContentType`, `ApplicationProperties["catalogItemId"]`, and a redacted JSON body showing the correlated fields. Never log connection strings or entire payloads with customer data.
 - `Catalog_Create_WithRealProviders_PublishesAndPersists` now writes `[ServiceBusReceipt]` lines into the MSTest output (captured in `artifacts/test-results/*.trx`), containing the queue name, lease id, subject, content-type, and catalog item id after each successful publish. Use these log entries as the authoritative receipt instead of re-reading the queue.
+- Provider-only Service Bus regressions (`ServiceBusIntegrationTests`) record `[ProviderServiceBusPublish]`, `[ProviderServiceBusReceipt]`, `[ProviderServiceBusCleanup]`, and `[ProviderServiceBusReceive] ... timedOut=True` entries identifying the queue, lease, subject/content-type, catalog item id, message id, and completion outcome. These receipts live in the same TRX artifacts and prove which messages the test touched without draining unrelated queue traffic.
 
 ### Resource provisioning
 
@@ -65,9 +66,10 @@ Run both commands on Windows and Linux. Publish the TRX files, redact secrets fr
 
 ### Evidence capture
 
-- Provider blob tests emit `[AzureBlobIntegrationTests] ...` lines describing the containers, blob names and cleanup outcomes for every upload/delete. These lines are stored inside the TRX output generated under `artifacts/test-results/`; include those TRX attachments when handing evidence to CI.
-- Host infrastructure helpers write `[SqlServerTestDatabase] ...` (database create/drop names, server, lease) and `[AzureBlobStorageEnvironment] ...` (temporary container names and delete results) to the console, which MSTest records in the same TRX files.
-- The new logging makes it possible to reconstruct every temporary queue message, blob object and SQL database directly from the published test artifacts without guessing names from the lease alone.
+- Provider blob tests emit `[AzureBlobIntegrationTests] ...` creation lines along with `[Scenario] cleanup ...` or `[Scenario] cleanupFailed ...` entries for every blob they touched, so even failed deletes list the exact container/blob pair to remove manually. These appear inside the TRX output generated under `artifacts/test-results/`.
+- Host infrastructure helpers write `[SqlServerTestDatabase] ...` (database create/drop attempts, server, lease, and any error message) plus `[AzureBlobStorageEnvironment] ...` (temporary container creation/deletion attempts and their outcomes) to the console, which MSTest records in the same TRX files.
+- Provider Service Bus suites now log `[ProviderServiceBusPublish]`, `[ProviderServiceBusReceipt]`, `[ProviderServiceBusCleanup]`, and `[ProviderServiceBusReceive] abandoning.../timedOut=True` lines, while host catalog tests continue to emit `[ServiceBusReceipt]` and `[ServiceBusCleanup]` entries. Together these identify the exact queue, lease, subject, message id, catalog item id, and whether settlement succeeded.
+- Because every create/delete/complete call now writes both the target identity and its success/failure into the MSTest output, you can reconstruct temporary queues, containers, blobs, and databases directly from the published TRX artifacts—even when a cleanup step throws or is interrupted—without guessing names from the lease alone.
 
 ### Catalog coverage expectations
 
