@@ -1,0 +1,96 @@
+name: dotnet-ci
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  fast-checks:
+    name: Fast developer checks (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.405
+
+      - name: Restore solution
+        run: dotnet restore eShopLegacyMVC.sln
+
+      - name: Build solution
+        run: dotnet build eShopLegacyMVC.sln --configuration Release --no-restore
+
+      - name: Focused host smoke tests
+        run: dotnet test eShopLegacyMVC.Host.Tests/eShopLegacyMVC.Host.Tests.csproj --configuration Release --no-build --framework net10.0 --logger trx --results-directory artifacts/test-results/dev --filter "FullyQualifiedName~ProductionEntryPointTests|FullyQualifiedName~ProductionErrorPipelineTests"
+
+      - name: Publish dev TRX
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev-trx-${{ matrix.os }}
+          path: artifacts/test-results/dev
+          if-no-files-found: ignore
+
+  service-acceptance:
+    name: Service-backed acceptance (${{ matrix.os }})
+    needs: fast-checks
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    concurrency:
+      group: eshop-service-${{ matrix.os }}
+      cancel-in-progress: false
+    env:
+      ESHOP_SERVICEBUS_CONNECTION_STRING: ${{ secrets.ESHOP_SERVICEBUS_CONNECTION_STRING }}
+      ESHOP_SERVICEBUS_QUEUE_NAME: ${{ secrets.ESHOP_SERVICEBUS_QUEUE_NAME }}
+      ESHOP_SERVICEBUS_QUEUE_OWNER: ${{ secrets.ESHOP_SERVICEBUS_QUEUE_OWNER }}
+      ESHOP_BLOB_CONNECTION_STRING: ${{ secrets.ESHOP_BLOB_CONNECTION_STRING }}
+      ESHOP_BLOB_DOCUMENT_CONTAINER: ${{ secrets.ESHOP_BLOB_DOCUMENT_CONTAINER }}
+      ESHOP_BLOB_PICTURE_CONTAINER: ${{ secrets.ESHOP_BLOB_PICTURE_CONTAINER }}
+      ESHOP_SQLCACHE_CONNECTION_STRING: ${{ secrets.ESHOP_SQLCACHE_CONNECTION_STRING }}
+      ESHOP_SQLCACHE_SCHEMA: ${{ secrets.ESHOP_SQLCACHE_SCHEMA }}
+      ESHOP_SQLCACHE_TABLE: ${{ secrets.ESHOP_SQLCACHE_TABLE }}
+      ESHOP_SESSION_TEST_SQL_CONNECTION_STRING: ${{ secrets.ESHOP_SESSION_TEST_SQL_CONNECTION_STRING }}
+      ESHOP_TEST_RESOURCE_LEASE: ${{ secrets.ESHOP_SERVICEBUS_QUEUE_OWNER }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.405
+
+      - name: Restore solution
+        run: dotnet restore eShopLegacyMVC.sln
+
+      - name: Build solution
+        run: dotnet build eShopLegacyMVC.sln --configuration Release --no-restore
+
+      - name: Run full solution tests
+        run: dotnet test eShopLegacyMVC.sln --configuration Release --no-build --framework net10.0 --logger trx --results-directory artifacts/test-results/acceptance
+
+      - name: Enforce integration coverage
+        shell: pwsh
+        run: ./eng/pipelines/check-required-integrations.ps1 -ResultsDirectory "artifacts/test-results/acceptance"
+
+      - name: Publish acceptance TRX
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-trx-${{ matrix.os }}
+          path: artifacts/test-results/acceptance
+          if-no-files-found: error

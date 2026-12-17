@@ -1,4 +1,5 @@
 using System;
+using System.Text.RegularExpressions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace eShopLegacy.ProviderIntegrationTests;
@@ -11,10 +12,7 @@ internal static class IntegrationTestEnvironment
         var queueName = Require("ESHOP_SERVICEBUS_QUEUE_NAME");
         var queueOwner = Require("ESHOP_SERVICEBUS_QUEUE_OWNER");
         var resourceLease = RequireResourceLease();
-        if (!string.Equals(queueOwner, resourceLease, StringComparison.Ordinal))
-        {
-            Assert.Inconclusive("ESHOP_SERVICEBUS_QUEUE_OWNER must match ESHOP_TEST_RESOURCE_LEASE to confirm exclusive queue ownership.");
-        }
+        EnsureLeaseMatchesOwner(queueOwner, resourceLease);
 
         return new ServiceBusSettings(connectionString, queueName, resourceLease);
     }
@@ -45,10 +43,35 @@ internal static class IntegrationTestEnvironment
             Assert.Inconclusive($"Set the {name} environment variable to run integration checks.");
         }
 
-        return value;
+        return value.Trim();
     }
 
     private static string RequireResourceLease() => TestResourceLease.RequireId();
+
+    private static void EnsureLeaseMatchesOwner(string owner, string lease)
+    {
+        var normalizedOwner = owner?.Trim();
+        var normalizedLease = lease?.Trim();
+        if (string.IsNullOrEmpty(normalizedOwner) || string.IsNullOrEmpty(normalizedLease))
+        {
+            Assert.Inconclusive("Both ESHOP_SERVICEBUS_QUEUE_OWNER and ESHOP_TEST_RESOURCE_LEASE must be set.");
+            return;
+        }
+
+        if (!Regex.IsMatch(normalizedOwner, "^[a-zA-Z0-9_-]+$"))
+        {
+            throw new AssertFailedException("ESHOP_SERVICEBUS_QUEUE_OWNER must contain only letters, numbers, '-' or '_'.");
+        }
+
+        var expectedPrefix = normalizedOwner.EndsWith("-", StringComparison.Ordinal)
+            ? normalizedOwner
+            : normalizedOwner + "-";
+        if (!normalizedLease.StartsWith(expectedPrefix, StringComparison.Ordinal))
+        {
+            Assert.Inconclusive($"ESHOP_TEST_RESOURCE_LEASE must begin with '{expectedPrefix}' so queue ownership is auditable.");
+            return;
+        }
+    }
 
     internal readonly struct ServiceBusSettings
     {
