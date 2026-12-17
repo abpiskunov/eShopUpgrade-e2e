@@ -1,0 +1,40 @@
+﻿@model eShopLegacyMVC.ViewModel.PaginatedItemsViewModel<eShopLegacyMVC.Models.CatalogItem>
+
+@{
+    ViewBag.Title = "Catalog";
+}
+
+<div class="esh-table">
+    <p class="esh-link-wrapper">
+        @Html.ActionLink("Create New", "Create", null, new { @class = "btn esh-button esh-button-primary" })
+    </p>
+
+    @Html.Partial("CatalogTable", Model.Data)
+
+    <div class="esh-pager">
+        <div class="container">
+            <article class="esh-pager-wrapper row">
+                <nav>
+                    @{
+                        var previousRouteValues = new { pageSize = Model.ItemsPerPage, pageIndex = Model.ActualPage - 1 };
+                        var nextRouteValues = new { pageSize = Model.ItemsPerPage, pageIndex = Model.ActualPage + 1 };
+                        var previousClasses = Model.ActualPage > 0
+                            ? "esh-pager-item esh-pager-item--navigable"
+                            : "esh-pager-item esh-pager-item--navigable esh-pager-item--hidden";
+                        var nextClasses = Model.ActualPage < Model.TotalPages - 1
+                            ? "esh-pager-item esh-pager-item--navigable"
+                            : "esh-pager-item esh-pager-item--navigable esh-pager-item--hidden";
+                    }
+
+                    @Html.ActionLink("Previous", "Index", previousRouteValues, new { @class = previousClasses })
+
+                    <span class="esh-pager-item">
+                        Showing @Model.ItemsPerPage of @Model.TotalItems products - Page @(Model.ActualPage + 1) - @Model.TotalPages
+                    </span>
+
+                    @Html.ActionLink("Next", "Index", nextRouteValues, new { @class = nextClasses })
+                </nav>
+            </article>
+        </div>
+    </div>
+</div>
