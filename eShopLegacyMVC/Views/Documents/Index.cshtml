@@ -1,0 +1,45 @@
+@model IReadOnlyList<string>
+@{
+    ViewData["Title"] = "Documents";
+    var uploadSuccess = ViewData["UploadSuccess"] as string;
+}
+
+<h1 class="mb-3">Documents</h1>
+
+@if (!string.IsNullOrEmpty(uploadSuccess))
+{
+    <div class="alert alert-success" role="alert">
+        @uploadSuccess
+    </div>
+}
+
+<div class="mb-3">
+    <a class="btn btn-primary" asp-controller="Documents" asp-action="Upload">Upload documents</a>
+</div>
+
+@if (Model == null || Model.Count == 0)
+{
+    <p>No documents have been uploaded.</p>
+}
+else
+{
+    <table class="table table-striped">
+        <thead>
+            <tr>
+                <th scope="col">File name</th>
+                <th scope="col" class="text-end">Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+        @foreach (var document in Model)
+        {
+            <tr>
+                <td>@document</td>
+                <td class="text-end">
+                    <a class="btn btn-link" asp-action="Download" asp-route-filename="@document">Download</a>
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}

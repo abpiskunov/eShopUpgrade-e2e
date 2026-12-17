@@ -20,7 +20,7 @@ public sealed class CatalogItemPictureUriBuilder : ICatalogItemPictureUriBuilder
             return string.Empty;
         }
 
-        var uri = _linkGenerator.GetUriByName(httpContext, CatalogPictureRouteNames.ItemPicture, new { catalogItemId });
+        var uri = _linkGenerator.GetUriByName(httpContext, CatalogPictureRouteNames.GetPicRouteTemplate, new { catalogItemId });
         if (!string.IsNullOrEmpty(uri))
         {
             return uri;
