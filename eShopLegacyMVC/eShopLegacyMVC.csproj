@@ -10,4 +10,8 @@
     <ProjectReference Include="..\eShopLegacy.Common\eShopLegacy.Common.csproj" />
     <ProjectReference Include="..\eShopLegacy.Utilities\eShopLegacy.Utilities.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.0" />
+  </ItemGroup>
 </Project>

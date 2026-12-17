@@ -83,6 +83,7 @@ namespace eShopLegacyMVC
         private void ConfigDataBase()
         {
             Database.SetInitializer<CatalogDBContext>(null);
+            Database.SetInitializer<ApplicationDbContext>(null);
         }
 
     }

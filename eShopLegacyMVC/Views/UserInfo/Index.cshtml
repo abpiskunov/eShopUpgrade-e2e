@@ -1,0 +1,17 @@
+@model System.Security.Claims.ClaimsPrincipal
+@{
+    ViewData["Title"] = "User Information";
+}
+
+<h2>User Info</h2>
+<h3>@(Model?.Identity?.Name ?? "Anonymous user")</h3>
+@if (Model is { Claims: { } claims } && claims.Any())
+{
+    <h4>Claims</h4>
+    <ul>
+        @foreach (var claim in claims)
+        {
+            <li>@claim.Type: @claim.Value</li>
+        }
+    </ul>
+}
