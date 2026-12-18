@@ -1,5 +1,9 @@
 <Project>
-  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'eShopLegacy.Common' or '$(MSBuildProjectName)' == 'eShopLegacy.Utilities' or '$(MSBuildProjectName)' == 'eShopLegacy.Shared.Tests' or '$(MSBuildProjectName)' == 'eShopLegacy.ProviderIntegrationTests' or '$(MSBuildProjectName)' == 'eShopLegacyMVC.Host.Tests'">
+  <PropertyGroup>
+    <_IsLegacyMvcWap Condition="'$(MSBuildProjectName)' == 'eShopLegacyMVC' and $([System.String]::Copy('$(MSBuildProjectDirectory)').ToLowerInvariant().Contains('eshoplegacymvc.legacy'))">true</_IsLegacyMvcWap>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="(('$(MSBuildProjectName)' == 'eShopLegacyMVC' and '$(_IsLegacyMvcWap)' != 'true') or '$(MSBuildProjectName)' == 'eShopLegacy.Common' or '$(MSBuildProjectName)' == 'eShopLegacy.Utilities' or '$(MSBuildProjectName)' == 'eShopLegacy.Shared.Tests' or '$(MSBuildProjectName)' == 'eShopLegacy.ProviderIntegrationTests' or '$(MSBuildProjectName)' == 'eShopLegacyMVC.Host.Tests' or '$(MSBuildProjectName)' == 'eShopLegacyMVC.Test')">
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
 
@@ -13,6 +17,7 @@
     <PackageVersion Include="Microsoft.Extensions.Caching.Memory" Version="10.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Caching.Abstractions" Version="10.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Options" Version="10.0.0" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.0" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.0" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.InMemory" Version="10.0.0" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.0" />
@@ -28,5 +33,7 @@
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.9.0" />
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="11.0.1" />
     <PackageVersion Include="AngleSharp" Version="1.1.1" />
+    <PackageVersion Include="Moq" Version="4.20.72" />
+    <PackageVersion Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.12" />
   </ItemGroup>
 </Project>

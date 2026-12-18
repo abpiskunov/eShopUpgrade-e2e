@@ -1,4 +1,5 @@
 using System;
+using System.Text.RegularExpressions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace eShopLegacyMVC.Host.Tests.Infrastructure;
@@ -11,10 +12,7 @@ internal static class HostIntegrationEnvironment
         var queueName = Require("ESHOP_SERVICEBUS_QUEUE_NAME");
         var queueOwner = Require("ESHOP_SERVICEBUS_QUEUE_OWNER");
         var lease = HostTestResourceLease.Require();
-        if (!string.Equals(queueOwner, lease, StringComparison.Ordinal))
-        {
-            Assert.Inconclusive("ESHOP_SERVICEBUS_QUEUE_OWNER must match ESHOP_TEST_RESOURCE_LEASE for host regressions.");
-        }
+        EnsureLeaseMatchesOwner(queueOwner, lease);
 
         return new ServiceBusSettings(connectionString, queueName, lease);
     }
@@ -44,5 +42,31 @@ internal static class HostIntegrationEnvironment
         public string QueueName { get; }
 
         public string LeaseId { get; }
+    }
+
+    private static void EnsureLeaseMatchesOwner(string owner, string lease)
+    {
+        var normalizedOwner = owner?.Trim();
+        var normalizedLease = lease?.Trim();
+        if (string.IsNullOrEmpty(normalizedOwner) || string.IsNullOrEmpty(normalizedLease))
+        {
+            Assert.Inconclusive("Both ESHOP_SERVICEBUS_QUEUE_OWNER and ESHOP_TEST_RESOURCE_LEASE must be provided.");
+            return;
+        }
+
+        if (!Regex.IsMatch(normalizedOwner, "^[a-zA-Z0-9_-]+$"))
+        {
+            throw new AssertFailedException("ESHOP_SERVICEBUS_QUEUE_OWNER must contain only letters, numbers, '-' or '_'.");
+        }
+
+        var expectedPrefix = normalizedOwner.EndsWith("-", StringComparison.Ordinal)
+            ? normalizedOwner
+            : normalizedOwner + "-";
+
+        if (!normalizedLease.StartsWith(expectedPrefix, StringComparison.Ordinal))
+        {
+            Assert.Inconclusive($"ESHOP_TEST_RESOURCE_LEASE must begin with '{expectedPrefix}' so queue ownership cannot be spoofed.");
+            return;
+        }
     }
 }

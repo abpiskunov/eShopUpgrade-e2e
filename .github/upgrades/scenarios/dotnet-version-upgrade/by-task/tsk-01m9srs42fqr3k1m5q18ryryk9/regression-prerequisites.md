@@ -5,7 +5,7 @@ These settings make the provider/host regressions reproducible on Windows and Li
 | Purpose | Environment variables | Notes |
 | --- | --- | --- |
 | Shared resource lease | `ESHOP_TEST_RESOURCE_LEASE` | Required random, human-readable run id (for example, `eshop-ci-20240201-01`). Every Service Bus message body, blob name, SQL cache key and disposable database name includes this id so cleanup touches only owned resources. |
-| Service Bus queue (provider + host) | `ESHOP_SERVICEBUS_CONNECTION_STRING`, `ESHOP_SERVICEBUS_QUEUE_NAME`, `ESHOP_SERVICEBUS_QUEUE_OWNER` | Create a dedicated Standard-or-better queue for automated tests. Set `ESHOP_SERVICEBUS_QUEUE_OWNER` to the same lease id to attest ownership; mismatches block the run. Tests use PeekLock, correlate by lease + payload, and abandon non-matching messages rather than draining the queue. |
+| Service Bus queue (provider + host) | `ESHOP_SERVICEBUS_CONNECTION_STRING`, `ESHOP_SERVICEBUS_QUEUE_NAME`, `ESHOP_SERVICEBUS_QUEUE_OWNER` | Create a dedicated Standard-or-better queue for automated tests. `ESHOP_SERVICEBUS_QUEUE_OWNER` must be a sanitized prefix (letters, numbers, `_` or `-`). Every `ESHOP_TEST_RESOURCE_LEASE` must begin with `<owner>-...`; mismatches fail immediately so shared queues cannot be spoofed. Tests use PeekLock, correlate by lease + payload, and abandon non-matching messages rather than draining the queue. |
 | Provider blob containers | `ESHOP_BLOB_CONNECTION_STRING`, `ESHOP_BLOB_DOCUMENT_CONTAINER`, `ESHOP_BLOB_PICTURE_CONTAINER` | Containers must already exist and allow create/list/delete plus content-type updates. Provider suites upload blob names such as `integration-<lease>-<guid>.txt` and delete exactly those objects using bounded cancellation tokens. |
 | Host blob environment | `ESHOP_BLOB_CONNECTION_STRING` | Host Azure blob tests spin up unique containers named `documents-hosttests-<guid>` / `pictures-hosttests-<guid>` inside the supplied storage account and delete them when the test disposes. No pre-provisioned containers are required. Missing credentials now fail the tests instead of returning Inconclusive. |
 | SQL distributed cache | `ESHOP_SQLCACHE_CONNECTION_STRING`, `ESHOP_SQLCACHE_SCHEMA`, `ESHOP_SQLCACHE_TABLE` | The schema/table must exist (create it once per environment with the DDL below). Cache keys are prefixed with the lease id so runs do not collide. The login requires `SELECT/INSERT/DELETE/UPDATE` on that table. |
@@ -13,11 +13,11 @@ These settings make the provider/host regressions reproducible on Windows and Li
 
 ### Queue ownership and message receipts
 
-- `ESHOP_SERVICEBUS_QUEUE_OWNER` must exactly match `ESHOP_TEST_RESOURCE_LEASE`. Both provider and host suites refuse to run when the queue is not explicitly reserved for the current lease, preventing accidental drains of shared traffic.
+- `ESHOP_SERVICEBUS_QUEUE_OWNER` defines a sanitized queue-owner prefix (letters, numbers, `_`, `-`). Every `ESHOP_TEST_RESOURCE_LEASE` must start with `<owner>-`. The provider + host helpers validate this prefix contract and mark the run inconclusive if the lease does not prove ownership.
 - Every Service Bus message body includes both the lease id and a per-test unique marker in at least one of the serialized fields (`Name`, `Description`, `PictureFileName`, or `PictureUri`). The receivers run in PeekLock mode, abandon non-matching messages, and complete only the message whose payload contains both markers plus the expected subject/content-type. No ReceiveAndDelete purge remains in the fixtures.
 - When recording evidence, capture the sanitized receipt: queue name, message `Subject`, `ContentType`, `ApplicationProperties["catalogItemId"]`, and a redacted JSON body showing the correlated fields. Never log connection strings or entire payloads with customer data.
 - `Catalog_Create_WithRealProviders_PublishesAndPersists` now writes `[ServiceBusReceipt]` lines into the MSTest output (captured in `artifacts/test-results/*.trx`), containing the queue name, lease id, subject, content-type, and catalog item id after each successful publish. Use these log entries as the authoritative receipt instead of re-reading the queue.
-- Provider-only Service Bus regressions (`ServiceBusIntegrationTests`) record `[ProviderServiceBusPublish]`, `[ProviderServiceBusReceipt]`, `[ProviderServiceBusCleanup]`, and `[ProviderServiceBusReceive] ... timedOut=True` entries identifying the queue, lease, subject/content-type, catalog item id, message id, and completion outcome. These receipts live in the same TRX artifacts and prove which messages the test touched without draining unrelated queue traffic.
+- Provider-only Service Bus regressions (`ServiceBusIntegrationTests`) record `[ProviderServiceBusPublish]`, `[ProviderServiceBusReceipt]`, `[ProviderServiceBusCleanup]`, and `[ProviderServiceBusReceive] ... timedOut=True` entries identifying the queue, lease, subject/content-type, catalog item id, message id, and completion outcome. These receipts live in the same TRX artifacts and prove which messages the test touched without draining unrelated queue traffic. `eng/pipelines/check-required-integrations.ps1` scans those TRX files and fails CI when any required queue/catalog/blob/session test is missing or did not pass.
 
 ### Resource provisioning
 
@@ -55,14 +55,16 @@ END;
 ### Running the suites
 
 ```
-# Provider checks (Service Bus, Blob, SQL cache)
-dotnet test eShopLegacy.ProviderIntegrationTests --filter FullyQualifiedName~IntegrationTests -f net10.0 --logger trx --results-directory <path>
+# Cross-platform developer baseline (runs in CI fast job too)
+dotnet build eShopLegacyMVC.sln --configuration Release
+dotnet test eShopLegacyMVC.Host.Tests/eShopLegacyMVC.Host.Tests.csproj --configuration Release --no-build --framework net10.0 --filter "FullyQualifiedName~ProductionEntryPointTests|FullyQualifiedName~ProductionErrorPipelineTests"
 
-# Host regression checks (catalog, storage, session)
-dotnet test eShopLegacyMVC.Host.Tests --filter "Catalog|Storage|Session" -f net10.0 --logger trx --results-directory <path>
+# Full service-backed verification (Windows + Linux)
+dotnet test eShopLegacyMVC.sln --configuration Release --no-build --framework net10.0 --logger trx --results-directory <path>
+pwsh ./eng/pipelines/check-required-integrations.ps1 -ResultsDirectory <path>
 ```
 
-Run both commands on Windows and Linux. Publish the TRX files, redact secrets from captured logs, and record the lease id, queue name and temporary database names so the owner can verify cleanup or investigate failures. When a platform lacks a required service, mark the job failed and note the missing prerequisite; falling back to mock providers is not permitted.
+The solution-wide command executes every modern test project and records TRX output under `<path>`. Immediately run `check-required-integrations.ps1`; it validates that the required catalog/queue/blob/session/provider tests all executed and passed. Publish the TRX folder, redact secrets from captured logs, and record the lease id, queue name and temporary database names so the owner can verify cleanup or investigate failures. When a platform lacks a required service, mark the job failed and note the missing prerequisite; falling back to mock providers is not permitted.
 
 ### Evidence capture
 
@@ -84,6 +86,14 @@ Document in the test evidence which of the three scenarios ran, along with the c
 - **Service Bus** – Tests call `Complete` only for the lease-correlated message they created and `Abandon` everything else. No queue-level drain occurs.
 - **Blob storage** – Provider tests delete the specific blob names they wrote during the run (they track the exact GUID names). Host Azure blob tests drop the temporary containers they created. If cleanup fails, use the captured blob/container list from the test output to remove those exact objects; no automatic retry exists.
 - **SQL** – Session and catalog tests drop the databases whose names include the lease id; cache tests remove only the specific cache keys they set.
+
+### Wave 3 compatibility & cleanup inventory
+
+- **SDK + build assets** – `global.json` pins .NET SDK `10.0.405`, Directory.Build.props now relies on NuGet.config for sources, and `dotnet build eShopLegacyMVC.sln` is the supported baseline on Windows and Linux.
+- **Central package management** – Directory.Packages.props now owns EF Core, MSTest, Sqlite, Moq, Azure clients, etc., for the MVC app, MVC test conversions, shared tests, provider integration tests, host tests, and utilities. Legacy WAP projects remain outside CPM and keep their packages.config/binding redirects.
+- **Target frameworks** – Shared.Tests and ProviderIntegrationTests default to `net10.0` everywhere and conditionally add `net472` only on Windows, so Linux `dotnet test` no longer attempts Framework-only runs. All retained net472 coverage exists solely for the Windows rollback host.
+- **Service compatibility shims** – NullCatalogItemQueuePublisher remains opt-in, UseMockData / UseCustomizationData flags keep their behavior, and the SqlServer session + catalog helpers still require SQL DDL rights. No temporary publish/queue fallbacks remain.
+- **CI + enforcement** – `.github/workflows/dotnet-ci.yml` runs the fast developer job plus the Windows/Linux acceptance matrix, injects the required Azure/SQL secrets, enforces serialized queue usage per OS, and executes `eng/pipelines/check-required-integrations.ps1` so any missing catalog/blob/session/provider coverage fails the workflow immediately.
 
 ### Emulator limitations
 
