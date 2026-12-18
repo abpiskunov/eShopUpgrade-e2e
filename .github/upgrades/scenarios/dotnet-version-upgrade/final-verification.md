@@ -2,104 +2,77 @@
 
 ## Scope, revision, SDK
 - **Repository/branch:** `rep_01M9S8PHQ4KQVX92JFA3TW5RFD` (`abpiskunov/eShopUpgrade-e2e`), branch `studio/3yja5x9a/skf2vpww-3`, diff target `origin/main`.
-- **Commit under test:** `65a44ac` (HEAD on 18 Dec 2026).
-- **Target framework:** .NET 10 (LTS) per scenario answer.
-- **Pinned SDK:** `global.json` locks SDK 10.0.405 with `latestFeature` roll-forward. Every command below resolved that SDK; `dotnet --info` output is recorded in `artifacts/final-verification/windows-20261218/dotnet-info.txt` (SHA256 `96BE20B94F889FA2EC86D1630D7B762756B10ABB63DED22488106A0DA2FBAE3F`).
-- **Runner OS / architecture:** Windows Server 2022 Datacenter (OS version 10.0.20348, host version 10.0.16, RID `win-x64`) per the same `dotnet --info` log.
-- **Run IDs:** Windows `eshop-final-win-20261218-01`. Linux run did not start—no authorized Linux .NET 10 runner or approved secret bundle is available.
+- **Commit under test:** `8d6b877` (current HEAD while running the commands below).
+- **Target framework:** .NET 10 (LTS) per work-item scenario decision.
+- **Pinned SDK:** `global.json` locks SDK 10.0.405 with `latestFeature` roll-forward; every command in this document resolved that SDK.
+- **dotnet --info (Windows):** Microsoft .NET SDK 10.0.405 on Windows Server 2022 Datacenter (OS version 10.0.20348, RID `win-x64`). Log: `artifacts/final-verification/windows-20261218-02/dotnet-info.txt` (SHA256 `96BE20B94F889FA2EC86D1630D7B762756B10ABB63DED22488106A0DA2FBAE3F`).
+- **Run IDs:** Windows `eshop-final-win-20261218-02`. Linux run is still **NOT RUN**—no authorized Linux .NET 10 runner or secret bundle is available.
 
 ## Platform & scenario matrix
-| Platform | `dotnet restore/build/test eShopLegacyMVC.sln` | `check-required-integrations.ps1` | Required host flows (`host-verification.md`, `production-handoff.md`, `blob-storage-migration.md`, `brand-export-contract.md`, `legacy-test-mapping.md`, `regression-prerequisites.md`) | Status |
+| Platform | `dotnet restore/build/test eShopLegacyMVC.sln` | `check-required-integrations.ps1` | Required host flows (`host-verification.md`, blob/document/picture, brand export replay, SQL session/cache, seeding matrix, consumer replay, admission receipts) | Status |
 | --- | --- | --- | --- | --- |
-| Windows | ✅ `dotnet restore`, `dotnet build`, `dotnet test --logger trx --results-directory artifacts/final-verification/windows-20261218/trx`, and `dotnet publish eShopLegacyMVC/eShopLegacyMVC.csproj -c Release -o artifacts/final-verification/windows-20261218/publish` all exited 0 with SDK 10.0.405; logs live alongside the TRX/publish outputs. This pass covered only the net10.0 TFMs (171 passed / 35 `NotExecuted`) because service-backed fixtures could not initialize. The earlier exact-gate artifact `.studio/test-results/rep-01M9S8PHQ4KQVX92JFA3TW5RFD/head/8875c7f537754ca5afd35d736dd069ad` still holds the Windows totals for the full gate (222 passed / 46 `NotExecuted`, including net472 Shared/Provider suites). | ❌ `powershell -NoProfile -ExecutionPolicy Bypass -File ./eng/pipelines/check-required-integrations.ps1 -ResultsDirectory artifacts/final-verification/windows-20261218/trx` exited 1. The script enumerated the nine required catalog/Blob/session/service-bus tests that remained `NotExecuted`. Log: `artifacts/final-verification/windows-20261218/integration-check.txt` (SHA256 `9C71AF0E119F3765C19696E7E1179EB9277231C60A120DFC0A8A6CD21AF37E08`). | 🚫 No real-service host verification, document/picture flows, `/api` brand export replay, SQL session/cache persistence, seeding matrix, consumer replay, or admission evidence was run. Missing secrets prevented provisioning of SQL databases, Service Bus queues, Blob containers, HTTPS certs, shared Data Protection keys, or the Identity fixture described in `production-handoff.md`. | Windows readiness **blocked** pending a full rerun with authorized secrets and resources. |
-| Linux | 🚫 Not run (runner + secrets unavailable). | 🚫 Not run. | 🚫 Not run. | Linux readiness **unverified**. |
+| Windows | ✅ `dotnet restore`, `dotnet build`, and `dotnet test eShopLegacyMVC.sln --logger trx --results-directory artifacts/final-verification/windows-20261218-02/trx` all exited 0 with SDK 10.0.405. The run produced **222 passed / 46 NotExecuted / 0 failed** across the six TRX files listed below (both net10.0 and conditional net472 assemblies executed; service-backed cases and Docker SQL fixtures remained `NotExecuted`). `dotnet publish eShopLegacyMVC/eShopLegacyMVC.csproj -c Release -o artifacts/final-verification/windows-20261218-02/publish` also succeeded. | ❌ `powershell -NoProfile -ExecutionPolicy Bypass -File ./eng/pipelines/check-required-integrations.ps1 -ResultsDirectory artifacts/final-verification/windows-20261218-02/trx` exited 1. The script enumerated the nine required catalog/blob/session/service-bus tests that remained `NotExecuted` because the approved Service Bus, Blob, SQL cache/session, and catalog secrets are still unavailable. | 🚫 No production-like HTTPS host boot, catalog CRUD/publish exercises, blob/document flows, `/api/files` + `/api/v1/files` capture, brand-export consumer replay, SQL session persistence/isolation/expiry, UseMockData/UseCustomizationData seeding matrix, Service Bus receipts, SQL admission evidence, or cleanup manifests were executed—the required secrets and fixtures remain missing. | Windows readiness **blocked** pending a secret-backed rerun that covers every mandatory service-backed scenario plus admission receipts. |
+| Linux | 🚫 Not run (no Linux runner or secret bundle). | 🚫 Not run. | 🚫 Not run. | Linux readiness **unverified**. |
 
-## Windows evidence (`eshop-final-win-20261218-01`)
+## Windows evidence (`eshop-final-win-20261218-02`)
 ### Commands & exits
-1. `dotnet --info` → exit 0. Log: `artifacts/final-verification/windows-20261218/dotnet-info.txt` (hash above).
-2. `dotnet restore eShopLegacyMVC.sln` → exit 0 with three inherited advisories: `NU1902` (AngleSharp 1.1.1), `NU1903` (Newtonsoft.Json 12.0.3) and `NU1903` (SQLitePCLRaw.lib.e_sqlite3 2.1.11). Log: `dotnet-restore.txt` (SHA256 `30801051BC8543BF7DBCD0DD301C2FCB8681ACBF3FAD29B5C814E217CA93D062`).
-3. `dotnet build eShopLegacyMVC.sln` → exit 0. Console repeated the restore advisories and previously-known analyzer warnings (CS8602, ASPDEPR004, ASPDEPR008, SYSLIB0060); no new warning categories surfaced. Log: `dotnet-build.txt` (SHA256 `C4F5FA2BFA9A3DA1084DCFDA679D13BAC23D9191700BEF2E2E9F5514A70FD66B`).
-4. `dotnet test eShopLegacyMVC.sln --logger trx --results-directory artifacts/final-verification/windows-20261218/trx` → exit 0. Summary in `dotnet-test.txt` (SHA256 `B60287F78D78359FEEED9F72E45F97D3AFCCE6E2200CDED7A2D8A335171B9AF4`), TRX files listed below, aggregate 171 passed / 35 NotExecuted / 0 failed.
-5. `powershell -NoProfile -ExecutionPolicy Bypass -File ./eng/pipelines/check-required-integrations.ps1 -ResultsDirectory artifacts/final-verification/windows-20261218/trx` → exit 1 because nine required service-backed tests stayed `NotExecuted` (catalog CRUD + queue, Blob endpoints, SQL session suite, Service Bus publisher, SQL cache). Transcript: `integration-check.txt` (hash above).
-6. `dotnet publish eShopLegacyMVC/eShopLegacyMVC.csproj -c Release -o artifacts/final-verification/windows-20261218/publish` → exit 0. Console log: `dotnet-publish.txt` (SHA256 `47C6D871AB31CB7B8C2C7123813205FA780B99AC1B8E5A13B7496C5834885479`). Published `eShopLegacyMVC.dll` hash: `EABF90A8B5D1F67A68B48038B68BCAEB147300F7804F77D46A7863F57DDF6AE7`.
+1. `dotnet --info` → exit 0. Log + hash listed above.
+2. `dotnet restore eShopLegacyMVC.sln` → exit 0. Log `dotnet-restore.txt` (SHA256 `D19746DFAD64FAB4F890CE0E86221FFC5DB2EC30C07634BD955AF0DA8929E407`). Known inherited advisories: `NU1902` (AngleSharp 1.1.1), `NU1903` (Newtonsoft.Json 12.0.3), `NU1903` (SQLitePCLRaw.lib.e_sqlite3 2.1.11).
+3. `dotnet build eShopLegacyMVC.sln` → exit 0. Log `dotnet-build.txt` (SHA256 `03CC11B2CA9CA78CD1D77908121830EFEF6C2ED6B90B92B3B7BED03D0183ED99`). Warnings match the known advisories plus analyzer warnings (CS8602, ASPDEPR004, ASPDEPR008, SYSLIB0060).
+4. `dotnet test eShopLegacyMVC.sln --logger trx --results-directory artifacts/final-verification/windows-20261218-02/trx` → exit 0 with six TRX files (see below). Summary log `dotnet-test.txt` (SHA256 `D1637FAF3F128A04791CAD7ED57C5F349B45F9C30D41C5A865E3A7ADCEB52A3E`). Aggregate **222 passed / 46 NotExecuted / 0 failed**. All secrets-dependent fixtures marked `Assert.Inconclusive` or `NotExecuted`; Docker-backed seeding remains skipped.
+5. `powershell -NoProfile -ExecutionPolicy Bypass -File ./eng/pipelines/check-required-integrations.ps1 -ResultsDirectory artifacts/final-verification/windows-20261218-02/trx` → exit 1. Transcript `integration-check.txt` (SHA256 `BF4C1E63B4D4899C7C44A2A5246714E7E3C1430FAB0EC0F7D3C2EBFBDA5547D4`) lists the nine required tests that stayed `NotExecuted` (three catalog CRUD/publish flows, Azure Blob document endpoints, two SQL session tests, Service Bus publish, Blob provider round-trip, SQL cache expiry).
+6. `dotnet publish eShopLegacyMVC/eShopLegacyMVC.csproj -c Release -o artifacts/final-verification/windows-20261218-02/publish` → exit 0. Log `dotnet-publish.txt` (SHA256 `A6EE88256FC739CC36F823C0ACE7A7351089ED311ECD58104DA3873CBB83711A`). Published `eShopLegacyMVC.dll` hash: `45DA02C706A19A9D3061C85F90906394402784577DF1252C28EAC9DE49CFA392`.
 
-Windows-only rollback (partial) — refreshed in this run to preserve evidence:
-- `.tools/nuget.exe restore eShopLegacyMVC.Legacy.sln -SolutionDirectory .` → exit 0; log `artifacts/final-verification/windows-20261218/nuget-eshoplegacymvc-legacy.txt` (SHA256 `687E9098E94E21CEDC636615A27F4C75B41D090A303A9EC8B3F10B81E6D24B45`).
-- `MSBuild.exe eShopLegacyMVC.Legacy.sln /restore /t:Build /p:Configuration=Release /p:RestorePackagesConfig=true /nodeReuse:false` → exit 0 with the known legacy advisories (`NU1902`, `NU1903`, `NU1904`, `MSB3247` binding redirect). File log: `artifacts/final-verification/windows-20261218/msbuild-eshoplegacymvc-legacy-release.log` (SHA256 `632BCBB3423CB9C4F4C6F96BCC6BF395F49AC20BE16198C112DACE7264EF969E`).
-
-The rollback package/publish steps (`msbuild eShopLegacyMVC.Legacy/eShopLegacyMVC.csproj /t:Package …`) and `tools/LegacyIdentityVerifier` still were **not** run; they remain prerequisites for final readiness.
+**Rollback-only build & tooling**
+1. `.tools/nuget.exe restore eShopLegacyMVC.Legacy.sln -SolutionDirectory .` → exit 0 (log `nuget-eshoplegacymvc-legacy.txt`, SHA256 `2FF1611DB79CB1D0675D68122A2D137D48287075A3004902F2CF725A67A61F6D`). Advisories: `NU1902` (jQuery 3.3.1, log4net 2.0.8), `NU1903` (jQuery.Validation 1.17.0, Microsoft.AspNet.Identity.Owin 2.2.3, Newtonsoft.Json 12.0.1), `NU1904` (log4net 2.0.8).
+2. `MSBuild.exe eShopLegacyMVC.Legacy.sln /restore /t:Build /p:Configuration=Release /p:RestorePackagesConfig=true /nodeReuse:false` → exit 0 (log `msbuild-eshoplegacymvc-legacy-release.log`, SHA256 `69BE48D54D9BB3A0F591911EC5D613D3616B9431088A96EF64420557F698EF9D`). Expected warnings: jQuery/log4net advisories plus `MSB3247` binding redirect guidance.
+3. `MSBuild.exe eShopLegacyMVC.Legacy/eShopLegacyMVC.csproj /t:Package /p:Configuration=Release /p:PackageLocation=artifacts/final-verification/windows-20261218-02/eShopLegacyMVC.Legacy.Release.zip /nodeReuse:false` → exit 0 (log `msbuild-eshoplegacymvc-legacy-package.log`, SHA256 `43969FBED2E0B865067F1BC3568D3ABC4794B923D93BB88867134DD0FC277A05`). Package hash `806EC70B6D13EA64D3F45FB4D2F47E57D4287A33FEF5E669CEFAC1AD1B9CC2A2`; generated `.deploy.cmd` and `.SetParameters.xml` live beside it.
+4. `MSBuild.exe tools/LegacyIdentityVerifier/LegacyIdentityVerifier.csproj /restore /p:Configuration=Release /nodeReuse:false` → exit 0 (log `msbuild-legacyidentityverifier-release.log`, SHA256 `B8972DD829F65FD0C24D3F30CABF65542C33ECA6E6EECEF143BD2AA14D86CFA0`). Binary path: `tools/LegacyIdentityVerifier/bin/Release/net472/LegacyIdentityVerifier.exe`.
 
 ### Windows solution test counts (`dotnet test eShopLegacyMVC.sln`)
 | Assembly (TFM) | Total | Passed | NotExecuted | Notes |
 | --- | --- | --- | --- | --- |
-| eShopLegacy.ProviderIntegrationTests (net10.0) | 7 | 0 | 7 | Requires `ESHOP_SERVICEBUS_*`, `ESHOP_BLOB_*`, `ESHOP_SQLCACHE_*` secrets; every case exited `Assert.Inconclusive`. |
-| eShopLegacyMVC.Test (net10.0) | 53 | 53 | 0 | MVC unit/controller tests succeeded. |
-| eShopLegacy.Shared.Tests (net10.0) | 73 | 60 | 13 | Docker SQL catalog/seeding fixtures (`Deployment_preserves_populated_catalog_data`, `Default_initialization_is_idempotent_and_concurrent_safe`, etc.) skipped because Docker SQL was not provisioned. |
-| eShopLegacyMVC.Host.Tests (net10.0) | 73 | 58 | 15 | Service-backed host scenarios (catalog CRUD + queue, Blob endpoints, SQL session flows) skipped when secrets were absent. |
-| **net472 targets (Shared.Tests, ProviderIntegrationTests)** | — | — | — | Not re-run in this release-only pass; the latest head proof remains the `8875c7f5…` artifact described below (51 net472 Shared passes / 4 skips and 7 skipped ProviderIntegrationTests). |
-| **Totals (executed)** | **206** | **171** | **35** | **0 failures recorded; service-backed coverage is still absent.** |
+| eShopLegacy.ProviderIntegrationTests (net10.0) | 7 | 0 | 7 | Requires `ESHOP_SERVICEBUS_*`, `ESHOP_BLOB_*`, `ESHOP_SQLCACHE_*`; every case logged `Assert.Inconclusive`. |
+| eShopLegacyMVC.Test (net10.0) | 53 | 53 | 0 | MVC controller/unit coverage succeeded. |
+| eShopLegacy.Shared.Tests (net10.0) | 73 | 60 | 13 | Docker SQL catalog/seeding fixtures skipped because Docker SQL is unavailable. |
+| eShopLegacy.ProviderIntegrationTests (net472) | 7 | 0 | 7 | Windows-only net472 coverage executed but skipped for missing secrets. |
+| eShopLegacy.Shared.Tests (net472) | 55 | 51 | 4 | Windows-only net472 coverage executed; four hi/lo tests skipped for Docker SQL. |
+| eShopLegacyMVC.Host.Tests (net10.0) | 73 | 58 | 15 | Real-service host suites skipped when Service Bus/Blob/SQL credentials were absent. |
+| **Totals** | **268** | **222** | **46** | **0 failures recorded; mandatory service-backed flows remain unexecuted.** |
 
-`windows-20261218-trx.zip` (SHA256 `E6F95071C1AC12035D2CC2DB7602A6540849B67F643F30D5CC5AE515FCE54D08`) bundles the four TRX files created by this run:
-
+### TRX artifacts (Windows run)
 | File | Assembly / TFM | SHA256 |
 | --- | --- | --- |
-| `_a1e782224000000_2026-12-18_16_52_25_net10.0.trx` | eShopLegacy.ProviderIntegrationTests (net10.0) | `6AC326128C5855C31305C1C35849B9F906077A6CD58364FFD281C1FCA31C8B0D` |
-| `_a1e782224000000_2026-12-18_16_52_25_net10.0[1].trx` | eShopLegacy.Shared.Tests (net10.0) | `3260910B1A593C9C8A58E29148932C499A489FCC3E9E40F63984B367641DA662` |
-| `_a1e782224000000_2026-12-18_16_52_27_net10.0.trx` | eShopLegacyMVC.Test (net10.0) | `0E7281A0C48219518FD8F0A6F18FEB5A78CD7FFC7B150F5C2EC5266FED6D2A27` |
-| `_a1e782224000000_2026-12-18_16_52_29_net10.0.trx` | eShopLegacyMVC.Host.Tests (net10.0) | `8659B64C9C9C4942AFB535CE9EBE3D1898D70886B3A4393B7D3D070DE226B144` |
+| `_a1e782224000000_2026-12-18_17_13_38_net10.0.trx` | eShopLegacyMVC.Test (net10.0) | `E4CBE751D283E9C39730703FE7A2627B1698785A72C58B3AFF4B6308F8917AF8` |
+| `_a1e782224000000_2026-12-18_17_13_38_net10.0[1].trx` | eShopLegacy.Shared.Tests (net10.0) | `F4FD003E0F68296A2DA35E82C036F12A84109EEE4AE89861F464843D4082EF35` |
+| `_a1e782224000000_2026-12-18_17_13_40_net472.trx` | eShopLegacy.ProviderIntegrationTests (net472) | `E24A2A0810159851A76F21D0CFB1E780758D06CFF488D1FC211A3146CF5498C0` |
+| `_a1e782224000000_2026-12-18_17_13_40_net472[1].trx` | eShopLegacy.Shared.Tests (net472) | `DCA66C5669DF7D297E53CADC10CF7312FFBE6F2251A2A1BB99C80F0D410C16BF` |
+| `_a1e782224000000_2026-12-18_17_13_41_net10.0.trx` | eShopLegacy.ProviderIntegrationTests (net10.0) | `F61767A9C099E9472928877415E56DDA0B3B70D75E41578D416EA54DA395E421` |
+| `_a1e782224000000_2026-12-18_17_13_49_net10.0.trx` | eShopLegacyMVC.Host.Tests (net10.0) | `4034BD8F2198071B2623B2DA249C771A71E92428D6D1C8C63B15CE77BD9E2EDE` |
 
-### Earlier Windows exact-gate evidence (art_01MA51GZCRM5RM6V19PMSYSHQQ @ 567e2ef1)
-`test_diff` artifact `art_01MA51GZCRM5RM6V19PMSYSHQQ` retains the Windows head acceptance run from commit `567e2ef1` (recorded under `.studio/test-results/rep-01M9S8PHQ4KQVX92JFA3TW5RFD/head/8875c7f537754ca5afd35d736dd069ad`). That run executed the full gate, including the Windows-only net472 Shared/Provider suites, and produced the following TRX set:
-
-| File | Assembly / TFM | Passed | NotExecuted | SHA256 |
-| --- | --- | --- | --- | --- |
-| `_a1e782224000000_2026-12-18_16_59_11_net10.0.trx` | eShopLegacy.ProviderIntegrationTests (net10.0) | 0 | 7 | `52AD0EB046C4D259B146A857D24685263B188F7DE903D928FE70C73304E9DDC8` |
-| `_a1e782224000000_2026-12-18_16_59_11_net10.0[1].trx` | eShopLegacy.Shared.Tests (net10.0) | 60 | 13 | `F1FA236B60CDDF41733EAB1C815B2E2AEAA4A673AA307C1869C4C8924313B3DA` |
-| `_a1e782224000000_2026-12-18_16_59_13_net472.trx` | eShopLegacy.ProviderIntegrationTests (net472) | 0 | 7 | `E767A41F099B5E985FDF5773881ABE632648A32440280350CD405CC0D3D906EC` |
-| `_a1e782224000000_2026-12-18_16_59_13_net472[1].trx` | eShopLegacy.Shared.Tests (net472) | 51 | 4 | `021528F711B772E5462D73D566AB8AE12D159AA154B5EEAB82FE0956D3854D81` |
-| `_a1e782224000000_2026-12-18_16_59_15_net10.0.trx` | eShopLegacyMVC.Host.Tests (net10.0) | 58 | 15 | `E8BE8C6E134E439183DDF0CCB78A1FB3D76E49B8F517CC16CED207A4147971EE` |
-| `_a1e782224000000_2026-12-18_16_59_17_net10.0.trx` | eShopLegacyMVC.Test (net10.0) | 53 | 0 | `DE7C04A25D4F0786BB73BC48B00E790BA807A21DF568A6F48C22255F9BF22A24` |
-
-Aggregate outcome: **222 passed / 46 NotExecuted / 0 failed**. These totals remain the most recent proof that Windows executed the exact acceptance gate, even though this document’s new release-only run revalidated only the net10.0 assemblies.
-
-### Archived artifacts
-| Artifact | Path under run-owned `artifacts/` | SHA256 / notes |
-| --- | --- | --- |
-| dotnet --info output | `final-verification/windows-20261218/dotnet-info.txt` | `96BE20B9…` |
-| Restore log (w/ NU1902, NU1903 advisories) | `final-verification/windows-20261218/dotnet-restore.txt` | `30801051…` |
-| Build log | `final-verification/windows-20261218/dotnet-build.txt` | `C4F5FA2B…` |
-| Test log (command output + per-assembly summaries) | `final-verification/windows-20261218/dotnet-test.txt` | `B60287F7…` |
-| Integration script failure transcript | `final-verification/windows-20261218/integration-check.txt` | `9C71AF0E…` |
-| dotnet publish log | `final-verification/windows-20261218/dotnet-publish.txt` | `47C6D871…` |
-| Modern publish output (`eShopLegacyMVC.dll`) | `final-verification/windows-20261218/publish/eShopLegacyMVC.dll` | `EABF90A8…` |
-| Legacy NuGet restore log | `final-verification/windows-20261218/nuget-eshoplegacymvc-legacy.txt` | `687E9098…` |
-| Legacy solution build log | `final-verification/windows-20261218/msbuild-eshoplegacymvc-legacy-release.log` | `632BCBB3…` |
-| Compressed console logs (`dotnet-*`, integration script) | `final-verification/windows-20261218/windows-20261218-logs.zip` | `B09FD3DC…` |
-| Compressed TRX directory | `final-verification/windows-20261218/windows-20261218-trx.zip` | `E6F95071…` |
+The entire TRX directory is archived at `windows-20261218-02-trx.zip` (SHA256 `E1756B516E557073094834C221425DB8F781CF74845CDFB1D293D3216AADC40F`). Console/log files are bundled in `windows-20261218-02-logs.zip` (SHA256 `880C4126334A7E59BCF46D3A19405FAD0BC08142E6E978F5E61B508987CE5680`).
 
 ## Outstanding verification gaps
-1. **Linux parity** — No Linux restore/build/test/integration evidence exists. The instructions require identical commands, host flows, and artifacts on both OSes; this is blocked until a Linux runner with the approved secrets bundle is provided.
-2. **Service-backed host verification** — Every scenario in `host-verification.md`, `production-handoff.md`, `blob-storage-migration.md`, `brand-export-contract.md`, `legacy-test-mapping.md`, and `regression-prerequisites.md` remains **NOT RUN**. The Windows host never started with real HTTPS bindings, shared Data Protection keys/certs, authorized SQL/catalog/cache resources, Service Bus queue leases, or approved Identity fixtures, so there is no evidence for catalog CRUD (valid/invalid/save-before-publish), induced Service Bus failures, queue inspection, `/items/{id}/pic` flows, document list/upload/download/same-basename overwrite, MIME/cache headers, SHA256 verification, `/api/files` + `/api/v1/files` capture, JSON consumer replay, SQL session persistence/isolation/expiry, or failure-mode handling.
-3. **Seeding matrix & Docker SQL enforcement** — The TRX logs show every seeding test (`Deployment_preserves_populated_catalog_data`, `Default_initialization_is_idempotent_and_concurrent_safe`, `Custom_initialization_is_repeatable_without_duplicates`, `Interleaved_writers_allocate_unique_ids_and_resume_after_restart`, hi/lo allocation and customization archive cases) as `NotExecuted`. No fresh/populated SQL matrices or SQL receipts exist for this revision.
-4. **Provider/legacy targets & rollback builds** — This release-only run still lacks fresh net472 execution; the latest Windows proof is the `8875c7f5…` TRX set from commit `567e2ef1`, so the final rerun must refresh those numbers alongside Linux. Legacy rollback restore/build commands were re-run (logs hashed above), but the package/publish step and `tools/LegacyIdentityVerifier` remain outstanding, so Windows-only rollback validation is still incomplete.
-5. **Admission evidence** — No new receipts prove that Ops ran `CatalogSchemaDeploymentJob`, that additive SQL bundles preceded binaries, that the cache schema owner granted the required permissions, that the Identity schema owner approved the current revision, or that PITR-capable backups are in place. These proofs must accompany the final rerun.
-6. **Resource provisioning & cleanup** — Because no real Azure SQL/Blob/Service Bus or SQL cache/session resources were created, there are no sanitized creation/teardown manifests. A secret-backed rerun must record exact resource names, leases, and cleanup status per the instructions.
-7. **CI workflow regression** — `.github/workflows/dotnet-ci.yml` now defines `HAS_SERVICE_SECRETS` via GitHub expression syntax and skips the acceptance job entirely when any `ESHOP_*` secret is empty. This diverges from `origin/main`, where the job always runs and fails if secrets are missing, and it leaves CI blind to missing real-service coverage. The workflow must be restored or revised so that required verification never silently skips.
+1. **Linux parity** — No Linux restore/build/test/publish/integration receipts exist. Final readiness requires the same commands, TRX, integration enforcement, host flows and admission proofs on Linux.
+2. **Service-backed host verification** — All catalog CRUD/publish tests, document/picture operations, `/api/files` & `/api/v1/files` JSON capture, brand-export consumer replay, SQL session persistence/isolation/expiry, antiforgery/Identity proofs, UseMockData/UseCustomizationData seeding matrices, induced Service Bus failures, and queue/blob receipts remain **NOT RUN** because no approved Azure SQL/Blob/Service Bus credentials, SQL cache table, session database permissions, HTTPS certificates, shared Data Protection keys, or Identity fixture were available. Evidence must come from the real ASP.NET Core host following `host-verification.md`, not from skipped unit tests.
+3. **Seeding matrix & Docker SQL coverage** — The Docker-based catalog/seeding safeguards (`Deployment_preserves_populated_catalog_data`, `Default_initialization_is_idempotent_and_concurrent_safe`, `Custom_initialization_is_repeatable_without_duplicates`, `Interleaved_writers_allocate_unique_ids_and_resume_after_restart`, hi/lo overflow detection) remain `NotExecuted`. Provide real SQL receipts for fresh versus populated databases, concurrent hosts, customization assets, and hi/lo allocations.
+4. **Admission evidence** — No new receipts prove that Ops ran `CatalogSchemaDeploymentJob` ahead of binaries, that the SQL cache schema owner provisioned the table, that the Identity schema owner approved the deployed build, that PITR-capable backups were taken and restored to a recovery server, or that catalog/cache logins have DML-only permissions. These gates block deployment until documented.
+5. **Resource provisioning & cleanup** — Because no Service Bus/Blob/SQL resources were created, there are no sanitized creation/deletion manifests. The secret-backed rerun must record the exact lease prefixes, queue/container/blob names, disposable SQL databases, cleanup outcomes, and hashes per the regression prerequisites.
+6. **CI parity** — `.github/workflows/dotnet-ci.yml` now runs the service acceptance job on both OSes without guarding on `HAS_SERVICE_SECRETS`, so the workflow will fail (rather than silently skip) when secrets are missing. Keep this behavior; do not reintroduce success-shaped skips.
+7. **Secrets still unavailable** — The answers to questions `final-validation-service-credentials` and `linux-runner-access` remain in effect: secrets and Linux capacity are not available yet. Until the owner supplies them, mark those scenarios explicitly as **NOT RUN (resources unavailable)** as done here.
 
-Until every blocker above is addressed on **both** platforms with durable evidence, the repository cannot claim final readiness.
-
-## Required rerun inputs
-Provision disposable, authorized resources for each OS and inject:
+## Required rerun inputs (per OS)
+Provision disposable, authorized resources and inject the following variables before re-running on Windows **and** Linux:
 - `ESHOP_SERVICEBUS_CONNECTION_STRING`, `ESHOP_SERVICEBUS_QUEUE_NAME`, `ESHOP_SERVICEBUS_QUEUE_OWNER`
 - `ESHOP_BLOB_CONNECTION_STRING`, `ESHOP_BLOB_DOCUMENT_CONTAINER`, `ESHOP_BLOB_PICTURE_CONTAINER`
 - `ESHOP_SQLCACHE_CONNECTION_STRING`, `ESHOP_SQLCACHE_SCHEMA`, `ESHOP_SQLCACHE_TABLE`
-- `ESHOP_SESSION_TEST_SQL_CONNECTION_STRING` (per-run SQL instance; LocalDB is not acceptable)
-- `ESHOP_TEST_RESOURCE_LEASE` (unique per OS/run so queue/Blob cleanup can be correlated)
-- Catalog SQL runtime + deployment credentials, cache schema credentials, approved Identity schema owner, shared Data Protection key store, production-like HTTPS cert, and the Identity fixture described in `production-handoff.md`.
-- Serialized access to any shared Service Bus queues; GitHub-hosted CI only serializes by OS, so human scheduling must avoid cross-OS contention.
+- `ESHOP_SESSION_TEST_SQL_CONNECTION_STRING` (SQL Server instance that allows rapid `CREATE/DROP DATABASE`; LocalDB is not supported)
+- `ESHOP_TEST_RESOURCE_LEASE` (unique `<owner>-<timestamp>-<os>` string per run so queues/blobs/SQL objects can be correlated and cleaned up)
+- Catalog SQL runtime + deployment credentials (`CatalogSchemaDeploymentJob` owner), cache schema provisioning credentials, approved Identity schema owner, shared Data Protection key directory + certificates, production-like HTTPS binding and the Identity fixture from `production-handoff.md`.
+- Serialized queue access: the shared Service Bus queue must be reserved per OS/run; GitHub Actions only serializes one OS at a time, so manual coordination is required.
 
 ## Required commands per platform
-Run exactly these commands on Windows and Linux, capturing sanitized console output, exit codes, TRX, and hashes at durable locations:
+Run exactly these on each OS, capturing full console output, exit codes, TRX and hashes in durable storage:
 ```text
 dotnet --info
 dotnet restore eShopLegacyMVC.sln
@@ -112,65 +85,68 @@ dotnet publish eShopLegacyMVC/eShopLegacyMVC.csproj -c Release -o <abs-publish-d
 Windows-only rollback verification must also run:
 ```text
 .tools/nuget.exe restore eShopLegacyMVC.Legacy.sln -SolutionDirectory .
-msbuild eShopLegacyMVC.Legacy.sln /restore /t:Build /p:Configuration=Release /p:RestorePackagesConfig=true /nodeReuse:false
-msbuild eShopLegacyMVC.Legacy/eShopLegacyMVC.csproj /t:Package /p:Configuration=Release /p:PackageLocation=<abs-rollback-zip> /nodeReuse:false
-msbuild tools/LegacyIdentityVerifier/LegacyIdentityVerifier.csproj /restore /p:Configuration=Release /nodeReuse:false
+MSBuild.exe eShopLegacyMVC.Legacy.sln /restore /t:Build /p:Configuration=Release /p:RestorePackagesConfig=true /nodeReuse:false
+MSBuild.exe eShopLegacyMVC.Legacy/eShopLegacyMVC.csproj /t:Package /p:Configuration=Release /p:PackageLocation=<abs-rollback-zip> /nodeReuse:false
+MSBuild.exe tools/LegacyIdentityVerifier/LegacyIdentityVerifier.csproj /restore /p:Configuration=Release /nodeReuse:false
 ```
-Record publish/package hashes and upload paths alongside the modern artifacts.
+Record publish/package hashes, upload paths, and LegacyIdentityVerifier outputs alongside the modern artifacts.
 
-## Host-flow checklist for the rerun
-Follow `host-verification.md` step-for-step on both OSes:
-1. Publish and boot the real ASP.NET Core entry point with production-like HTTPS binding, shared Data Protection keys/certs, the sanctioned Identity fixture, catalog/cache SQL, Azure Blob containers, and Service Bus queue.
-2. Exercise catalog create/edit/delete (valid/invalid inputs, save-before-publish ordering, induced Service Bus failures) and verify queue contents (subject `New catalog item`, `catalogItemId`, JSON payload) and Blob assets.
-3. Run the full document/picture suite (list/upload/download, same-basename overwrite, MIME/cache headers, SHA256 verification, `/items/{id}/pic` default+migrated+custom ZIP, explicit 404s).
-4. Capture `/api/files` and `/api/v1/files` responses (UTF-8 JSON root array with PascalCase `Id`/`Brand`, `X-eShopLegacy-BrandExport-Version: v1`), replay them via the approved consumer/comparison fixture, and keep the comparison outputs.
-5. Prove SQL session persistence/isolation/expiry across two Core instances, process restarts, and explicit SQL cache failures without in-memory fallback; retain host logs showing antiforgery/auth behavior and Windows rollback compatibility checks.
-6. Execute the seeding matrix on fresh and populated databases (`UseMockData` false/true, `UseCustomizationData` false/true, concurrent hosts, repeated runs) and capture SQL receipts for `Deployment_preserves_populated_catalog_data`, `Default_initialization_is_idempotent_and_concurrent_safe`, `Custom_initialization_is_repeatable_without_duplicates`, and `Interleaved_writers_allocate_unique_ids_and_resume_after_restart`.
-7. Record sanitized logs, HTTP traces, SQL/Blob/queue identifiers, and cleanup manifests; cite their durable paths and hashes in this document.
+## Host-flow checklist for the secret-backed rerun
+Follow `host-verification.md`, `production-handoff.md`, `regression-prerequisites.md`, `brand-export-contract.md`, `legacy-test-mapping.md`, and `blob-storage-migration.md` for both OSes:
+1. Publish and boot the real ASP.NET Core entry point with production-like HTTPS, shared Data Protection keys/certs, sanctioned Identity fixture, authorized catalog/cache SQL, Azure Blob containers, and Service Bus queue.
+2. Exercise catalog create/edit/delete (valid/invalid inputs, save-before-publish ordering, induced publish failures) and record SQL row IDs plus Service Bus receipts (subject `New catalog item`, catalogItemId, sanitized payload).
+3. Execute document list/upload/download and same-basename overwrite flows, verifying MIME, cache headers, SHA256 before/after, and Blob container contents without touching unrelated blobs.
+4. Drive `/items/{id}/pic` for default, migrated, and custom ZIP pictures—including explicit missing-id/blob 404s—and prove `/api/files` and `/api/v1/files` return identical UTF-8 JSON arrays with `X-eShopLegacy-BrandExport-Version: v1`. Replay both responses through the approved consumer/comparison fixture and retain the comparison logs.
+5. Prove SQL session persistence across requests, process restarts, and two Core instances sharing the same keys/discriminators/cache schema. Demonstrate isolation between separate clients, idle expiry, antiforgery enforcement, and explicit cache failure handling without switching to in-memory session storage.
+6. Run the seeding matrix on disposable fresh and populated catalog databases (`UseMockData` false/true, `UseCustomizationData` false/true, repeated starts, concurrent hosts, custom archives). Capture SQL receipts for `Deployment_preserves_populated_catalog_data`, `Default_initialization_is_idempotent_and_concurrent_safe`, `Custom_initialization_is_repeatable_without_duplicates`, and `Interleaved_writers_allocate_unique_ids_and_resume_after_restart`.
+7. Record sanitized logs/TRX/HTTP traces/resource identities, plus exact cleanup manifests (queue message IDs completed, blob names deleted, SQL databases dropped). Cite the durable artifact paths and hashes in this file.
 
 ## Project inventory & retained legacy surfaces
 | Project | Target frameworks | Notes |
 | --- | --- | --- |
 | `eShopLegacyMVC/eShopLegacyMVC.csproj` | `net10.0` | Primary ASP.NET Core MVC host. |
-| `eShopLegacyMVC.Host.Tests/eShopLegacyMVC.Host.Tests.csproj` | `net10.0` | Production entry-point + integration tests; requires real Azure/SQL resources to reach `Required` coverage. |
-| `eShopLegacyMVC.Test/eShopLegacyMVC.Test.csproj` | `net10.0` | MVC unit tests for the migrated host. |
-| `eShopLegacy.Common/eShopLegacy.Common.csproj` | `net10.0;net472` | Shared domain logic; retains net472 for rollback compatibility. |
+| `eShopLegacyMVC.Host.Tests/eShopLegacyMVC.Host.Tests.csproj` | `net10.0` | Production entry-point + integration tests that must run with real Azure/SQL services. |
+| `eShopLegacyMVC.Test/eShopLegacyMVC.Test.csproj` | `net10.0` | MVC unit/controller suite. |
+| `eShopLegacy.Common/eShopLegacy.Common.csproj` | `net10.0;net472` | Shared domain logic, retains net472 for rollback compatibility. |
 | `eShopLegacy.Utilities/eShopLegacy.Utilities.csproj` | `net10.0;net472` | Shared helpers/utilities. |
-| `eShopLegacy.Shared.Tests/eShopLegacy.Shared.Tests.csproj` | `net10.0;net472` (net472 conditional on Windows) | Serializer + SQL/deployment suites; all net472 test runs are still outstanding. |
-| `eShopLegacy.ProviderIntegrationTests/eShopLegacy.ProviderIntegrationTests.csproj` | `net10.0` (always), `net472` on Windows | Real Service Bus / Blob / SQL cache fixtures; current run only produced net10.0 TRX. |
-| `eShopLegacyMVC.Legacy/eShopLegacyMVC.csproj` | `net472`, `packages.config` | Approved rollback MVC5 host; requires VS MSBuild + web targets. |
-| `tools/LegacyIdentityVerifier/LegacyIdentityVerifier.csproj` | `net472` | Windows-only Identity verifier for rollback compatibility. |
+| `eShopLegacy.Shared.Tests/eShopLegacy.Shared.Tests.csproj` | `net10.0;net472` (net472 conditional on Windows) | Serializer + SQL/deployment suites; Docker SQL prerequisites still missing. |
+| `eShopLegacy.ProviderIntegrationTests/eShopLegacy.ProviderIntegrationTests.csproj` | `net10.0` (always) and `net472` on Windows | Real Service Bus + Blob + SQL cache regressions; currently all `NotExecuted`. |
+| `eShopLegacyMVC.Legacy/eShopLegacyMVC.csproj` | `net472`, `packages.config` | Approved rollback MVC5 host; built with VS MSBuild. |
+| `tools/LegacyIdentityVerifier/LegacyIdentityVerifier.csproj` | `net472` | Windows-only rollback verifier; build succeeded, but real-service execution still pending future ops sign-off. |
 
 ## Config & pipeline verification
-- `global.json` enforces SDK 10.0.405 + feature roll-forward to keep builds/tests consistent.
-- `Directory.Build.props` / `Directory.Packages.props` centralize modern dependencies; legacy `packages.config` projects remain untouched as approved rollback surfaces.
-- `.github/workflows/dotnet-ci.yml` has been restored to the `origin/main` behavior where the service-backed acceptance job always runs (and fails) when required `ESHOP_*` secrets are missing, so CI once again surfaces missing coverage instead of silently succeeding.
-- `eng/pipelines/check-required-integrations.ps1` remains the authoritative enforcement script; its recorded failure is due solely to `NotExecuted` real-service tests, not tooling errors.
+- `global.json` keeps SDK 10.0.405 + feature roll-forward pinned for all commands.
+- `Directory.Build.props` / `Directory.Packages.props` centralize packages for the modern projects; legacy `packages.config` projects stay on their approved workflow.
+- `.github/workflows/dotnet-ci.yml` runs a fast developer matrix and an unconditional Windows/Linux service-backed acceptance matrix. Secrets remain the bottleneck: when they are absent, the workflow now fails instead of bypassing coverage.
+- `eng/pipelines/check-required-integrations.ps1` stays the authoritative enforcement script. Its Windows log above shows the exact missing tests; do not edit the script or delete tests to suppress those failures.
 
 ## Admission evidence & cleanup
-- **Catalog database:** Ops still owns `CatalogSchemaDeploymentJob` and the additive SQL bundle ordering. No new receipts prove the job ran ahead of binaries for this commit.
-- **SQL cache / session:** Cache schema DDL belongs to the DBA/Ops owner; the application performs DML only. Session databases must be per-run, disposable resources; none were provisioned here.
-- **Identity schema:** No Identity schema owner approval or shared Data Protection key/cert revalidation was captured for this run; treat the owner as unconfirmed until new receipts arrive.
-- **Backups / PITR:** No backup/PITR evidence was refreshed.
-- **Cleanup manifests:** Because no disposable Azure/SQL resources were created, there are no teardown receipts. The next rerun must record creation + cleanup for every resource touched.
+- **Catalog database:** Ops still owns `CatalogSchemaDeploymentJob` and the additive SQL bundle ordering. Provide new receipts showing the job ran ahead of binaries for the commit you validate.
+- **SQL cache / session:** Cache-table DDL belongs to the DBA/Ops owner; the application performs DML only. Session databases for tests must be disposable and recorded; none were provisioned here.
+- **Identity schema:** No Identity schema owner approval, Data Protection ring, or certificate proof was captured. The final rerun must cite the shared ring location, certificate thumbprints/paths, and the approved owner.
+- **Backups / PITR:** No backup chain or restore proof exists for this run. Produce backup IDs, restore timestamps/targets, integrity check outputs, and row/price/index comparisons before declaring readiness.
+- **Cleanup manifests:** Since no resources were created, there is nothing to show. The next rerun must capture exact cleanup steps (queue completions, blob deletions, SQL database drops) for auditability.
 
 ## Known limitations / TODOs
-- `eShopLegacyMVC.Legacy/Services/FileService.cs` still carries the TODO “Switch to `CopyToAsync` when upgrading to .NET 8.” This is an accepted rollback limitation tied to the legacy MVC5 host.
-- Security advisories (`NU1902`, `NU1903`) are inherited from prior waves; this run introduced no new advisories but also did not remediate them.
+- `eShopLegacyMVC.Legacy/Services/FileService.cs` retains the TODO “Switch to `CopyToAsync` when upgrading to .NET 8.” This is an intentional legacy limitation that remains until the rollback host is retired.
+- Security advisories (`NU1902`, `NU1903`, `NU1904`) in both modern and legacy projects pre-date this run. They are tracked by earlier waves and were neither introduced nor resolved here.
 
 ## Evidence index
-| Artifact | Path | Hash |
+| Artifact | Path | SHA256 |
 | --- | --- | --- |
-| `dotnet --info` output | `artifacts/final-verification/windows-20261218/dotnet-info.txt` | `96BE20B94F889FA2EC86D1630D7B762756B10ABB63DED22488106A0DA2FBAE3F` |
-| `dotnet restore` log | `artifacts/final-verification/windows-20261218/dotnet-restore.txt` | `30801051BC8543BF7DBCD0DD301C2FCB8681ACBF3FAD29B5C814E217CA93D062` |
-| `dotnet build` log | `artifacts/final-verification/windows-20261218/dotnet-build.txt` | `C4F5FA2BFA9A3DA1084DCFDA679D13BAC23D9191700BEF2E2E9F5514A70FD66B` |
-| `dotnet test` log | `artifacts/final-verification/windows-20261218/dotnet-test.txt` | `B60287F78D78359FEEED9F72E45F97D3AFCCE6E2200CDED7A2D8A335171B9AF4` |
-| `dotnet publish` log | `artifacts/final-verification/windows-20261218/dotnet-publish.txt` | `47C6D871AB31CB7B8C2C7123813205FA780B99AC1B8E5A13B7496C5834885479` |
-| Publish output (`eShopLegacyMVC.dll`) | `artifacts/final-verification/windows-20261218/publish/eShopLegacyMVC.dll` | `EABF90A8B5D1F67A68B48038B68BCAEB147300F7804F77D46A7863F57DDF6AE7` |
-| Legacy NuGet restore log | `artifacts/final-verification/windows-20261218/nuget-eshoplegacymvc-legacy.txt` | `687E9098E94E21CEDC636615A27F4C75B41D090A303A9EC8B3F10B81E6D24B45` |
-| Legacy solution build log | `artifacts/final-verification/windows-20261218/msbuild-eshoplegacymvc-legacy-release.log` | `632BCBB3423CB9C4F4C6F96BCC6BF395F49AC20BE16198C112DACE7264EF969E` |
-| Integration script transcript | `artifacts/final-verification/windows-20261218/integration-check.txt` | `9C71AF0E119F3765C19696E7E1179EB9277231C60A120DFC0A8A6CD21AF37E08` |
-| TRX archive | `artifacts/final-verification/windows-20261218/windows-20261218-trx.zip` | `E6F95071C1AC12035D2CC2DB7602A6540849B67F643F30D5CC5AE515FCE54D08` |
-| Console-log archive | `artifacts/final-verification/windows-20261218/windows-20261218-logs.zip` | `B09FD3DCF897DEF0DAF21A04AC7F6F4D17F4D15BC0690662A652F7D8268E814A` |
+| `dotnet --info` | `artifacts/final-verification/windows-20261218-02/dotnet-info.txt` | `96BE20B94F889FA2EC86D1630D7B762756B10ABB63DED22488106A0DA2FBAE3F` |
+| `dotnet restore` log | `artifacts/final-verification/windows-20261218-02/dotnet-restore.txt` | `D19746DFAD64FAB4F890CE0E86221FFC5DB2EC30C07634BD955AF0DA8929E407` |
+| `dotnet build` log | `artifacts/final-verification/windows-20261218-02/dotnet-build.txt` | `03CC11B2CA9CA78CD1D77908121830EFEF6C2ED6B90B92B3B7BED03D0183ED99` |
+| `dotnet test` log | `artifacts/final-verification/windows-20261218-02/dotnet-test.txt` | `D1637FAF3F128A04791CAD7ED57C5F349B45F9C30D41C5A865E3A7ADCEB52A3E` |
+| Integration script | `artifacts/final-verification/windows-20261218-02/integration-check.txt` | `BF4C1E63B4D4899C7C44A2A5246714E7E3C1430FAB0EC0F7D3C2EBFBDA5547D4` |
+| `dotnet publish` log | `artifacts/final-verification/windows-20261218-02/dotnet-publish.txt` | `A6EE88256FC739CC36F823C0ACE7A7351089ED311ECD58104DA3873CBB83711A` |
+| Publish output | `artifacts/final-verification/windows-20261218-02/publish/eShopLegacyMVC.dll` | `45DA02C706A19A9D3061C85F90906394402784577DF1252C28EAC9DE49CFA392` |
+| Legacy NuGet restore | `artifacts/final-verification/windows-20261218-02/nuget-eshoplegacymvc-legacy.txt` | `2FF1611DB79CB1D0675D68122A2D137D48287075A3004902F2CF725A67A61F6D` |
+| Legacy build log | `artifacts/final-verification/windows-20261218-02/msbuild-eshoplegacymvc-legacy-release.log` | `69BE48D54D9BB3A0F591911EC5D613D3616B9431088A96EF64420557F698EF9D` |
+| Legacy package log | `artifacts/final-verification/windows-20261218-02/msbuild-eshoplegacymvc-legacy-package.log` | `43969FBED2E0B865067F1BC3568D3ABC4794B923D93BB88867134DD0FC277A05` |
+| Legacy package | `artifacts/final-verification/windows-20261218-02/eShopLegacyMVC.Legacy.Release.zip` | `806EC70B6D13EA64D3F45FB4D2F47E57D4287A33FEF5E669CEFAC1AD1B9CC2A2` |
+| LegacyIdentityVerifier build log | `artifacts/final-verification/windows-20261218-02/msbuild-legacyidentityverifier-release.log` | `B8972DD829F65FD0C24D3F30CABF65542C33ECA6E6EECEF143BD2AA14D86CFA0` |
+| TRX archive | `artifacts/final-verification/windows-20261218-02/windows-20261218-02-trx.zip` | `E1756B516E557073094834C221425DB8F781CF74845CDFB1D293D3216AADC40F` |
+| Log archive | `artifacts/final-verification/windows-20261218-02/windows-20261218-02-logs.zip` | `880C4126334A7E59BCF46D3A19405FAD0BC08142E6E978F5E61B508987CE5680` |
 
-**Conclusion:** The Windows acceptance commands now have reproducible logs, TRX files, and hashes, but every mandatory service-backed scenario, Linux parity run, net472 coverage, rollback build, and admission receipt remains outstanding. Provide the required secrets/resources, rerun on both platforms, capture real-service receipts plus SQL/queue/Blob/consumer evidence, refresh schema/owner proofs, and update this document with the new durable artifacts before claiming final readiness.
+**Conclusion:** The Windows acceptance commands now have complete evidence—logs, TRX, hashes, publish outputs, and rollback artifacts—but every mandatory service-backed scenario, Linux parity run, seeding matrix, and admission receipt remains outstanding. Provide the required secrets/resources, rerun on both platforms with the prescribed host flows, capture real-service receipts and SQL/queue/Blob evidence, refresh schema/owner proofs, and update this file again before claiming final readiness.
