@@ -22,7 +22,7 @@
    - `NU1902` `AngleSharp` 1.1.1 (GHSA-pgww-w46g-26qg).
    - `NU1903` `SQLitePCLRaw.lib.e_sqlite3` 2.1.11 (GHSA-2m69-gcr7-jv3q).
    These advisories pre-date this run and belong to prior mitigation waves.
-3. `dotnet build eShopLegacyMVC.sln` → exit 0 (no additional warnings beyond the restore advisories).
+3. `dotnet build eShopLegacyMVC.sln` → exit 0. Console output repeated the restore advisories and emitted the analyzer warnings called out in the `test_diff` artifact (`CS8602`, `ASPDEPR004`, `ASPDEPR008`, `SYSLIB0060`); no new warning categories appeared beyond those known items.
 4. `dotnet test eShopLegacyMVC.sln --logger trx --results-directory ../artifacts/final-verification/windows-20261218/trx` → exit 0. TRX files per assembly/TFM are enumerated below.
 5. `powershell -NoProfile -ExecutionPolicy Bypass -File ./eng/pipelines/check-required-integrations.ps1 -ResultsDirectory ../artifacts/final-verification/windows-20261218/trx` → exit 1 because the following nine required tests were `NotExecuted`:  
    - `eShopLegacyMVC.Host.Tests.Catalog.CatalogIntegrationTests.Catalog_Create_WithRealProviders_PublishesAndPersists`  
@@ -43,9 +43,9 @@
 | Assembly (TFM) | Total | Passed | NotExecuted | Notes |
 | --- | --- | --- | --- | --- |
 | eShopLegacy.ProviderIntegrationTests (net10.0) | 7 | 0 | 7 | Service Bus / Blob / SQL cache fixtures skipped without secrets. |
-| eShopLegacy.Shared.Tests (net10.0) | 73 | 60 | 13 | Docker SQL/catalog fixtures (`CatalogSequenceExecutor_*`, `CatalogSeeder_*`) skipped when the containerized SQL Server was unavailable; no failures. |
+| eShopLegacy.Shared.Tests (net10.0) | 73 | 60 | 13 | Docker SQL/catalog fixtures under `CatalogSchemaDeploymentTests`, `CatalogSequenceAllocationTests`, and `CatalogInitializationServiceIntegrationTests` (e.g., `Deployment_preserves_populated_catalog_data`, `Interleaved_writers_allocate_unique_ids_and_resume_after_restart`, `Custom_initialization_is_repeatable_without_duplicates`) skipped while the SQL Server container was unavailable; no failures. |
 | eShopLegacy.ProviderIntegrationTests (net472) | 7 | 0 | 7 | Windows-only legacy provider probes skipped—same missing secrets. |
-| eShopLegacy.Shared.Tests (net472) | 55 | 51 | 4 | Windows-only serializer/back-compat coverage; the four `Legacy_*` tests skipped because the Docker-based SQL Server container was not available. |
+| eShopLegacy.Shared.Tests (net472) | 55 | 51 | 4 | Windows-only serializer/back-compat coverage; the Docker SQL-backed tests `Legacy_seeder_populates_catalog_tables`, `Legacy_customization_seed_requires_archive_and_rolls_back`, `Legacy_customization_seed_uploads_archive_entries`, and `CatalogSequenceExecutor_supports_schema_qualified_names_and_reports_overflow` skipped when the containerized SQL Server was unavailable. |
 | eShopLegacyMVC.Test (net10.0) | 53 | 53 | 0 | Modern SDK-style controller tests covering the migrated MVC host (no new legacy harness). |
 | eShopLegacyMVC.Host.Tests (net10.0) | 73 | 58 | 15 | Production entry-point, catalog CRUD, Blob, SQL session tests; service-backed slices skipped without secrets. |
 | **Totals** | **268** | **222** | **46** | **0 failures.** |
@@ -70,7 +70,7 @@
 | Modern publish output | `publish/eShopLegacyMVC.dll` | `6A956B2C50D015CD6D819C5C86C5B62025B90FDD9C84145595568E5874F5167D`. |
 
 ### Observed warnings
-- **Modern restore/build/test:** The only warnings captured in the retained `dotnet-restore-rerun.txt` are the three advisories listed under command #2 (`NU1903` Newtonsoft.Json 12.0.3, `NU1902` AngleSharp 1.1.1, `NU1903` SQLitePCLRaw.lib.e_sqlite3 2.1.11). Historical CI logs (test_diff `art_01MA4ZYB55VN9XFF237X74QQZZ`) still show `CS8602`, `ASPDEPR004`, `ASPDEPR008`, and `SYSLIB0060` build warnings on earlier commits; no new console transcripts were captured in this run beyond the logs listed in the evidence index.
+- **Modern restore/build/test:** `dotnet-restore-rerun.txt` retains the three NU190x advisories listed under command #2. The associated `test_diff` console transcript (`art_01MA4ZYB55VN9XFF237X74QQZZ`) shows the same analyzer warnings raised during the local build/test run (`CS8602`, `ASPDEPR004`, `ASPDEPR008`, `SYSLIB0060`), so the rerun inherits those known issues even though no new build log was captured beyond the stored restore output.
 - **Legacy MSBuild:** Single `MSB3247` binding suggestion for `System.ValueTuple` 4.0.5.0—expected per rollback guidance. No `MSB3277/MSB3245` warnings surfaced in this run.
 - **Integration script:** Failure is attributable to the `NotExecuted` service-backed tests listed above; infrastructure (restore/build/test) succeeded.
 
@@ -101,8 +101,8 @@ dotnet --info
 dotnet restore eShopLegacyMVC.sln
 dotnet build eShopLegacyMVC.sln
 dotnet test eShopLegacyMVC.sln --logger trx --results-directory <abs-results-dir>
-dotnet publish eShopLegacyMVC/eShopLegacyMVC.csproj -c Release -o <abs-publish-dir>
 pwsh ./eng/pipelines/check-required-integrations.ps1 -ResultsDirectory <abs-results-dir>
+dotnet publish eShopLegacyMVC/eShopLegacyMVC.csproj -c Release -o <abs-publish-dir>
 ```
 Use `pwsh` for cross-platform reruns; the recorded Windows evidence above used `powershell` with identical parameters. Capture sanitized console output, exit codes, TRX, integration-script logs, publish hashes, and any additional build/test transcripts. Keep logs on durable storage (CI artifact or promoted `../artifacts`) and reference them with hashes in this document.
 
@@ -138,7 +138,7 @@ Only nine `.csproj` files exist in this repository:
 | `eShopLegacyMVC.Legacy/eShopLegacyMVC.csproj` | `net472`, `packages.config` | Approved rollback Web Application; requires VS MSBuild (web targets) and retains MVC5/OWIN/Identity/EF6 packages. |
 | `tools/LegacyIdentityVerifier/LegacyIdentityVerifier.csproj` | `net472` | Windows-only Identity rollback verifier. |
 
-No additional `eShopLegacyMVC.Legacy.Test` or `eShopLegacyMVC.Legacy.Identity` projects exist; legacy verification is handled by `eShopLegacyMVC.Test` and `tools/LegacyIdentityVerifier`.
+No additional `eShopLegacyMVC.Legacy.Test` or `eShopLegacyMVC.Legacy.Identity` projects exist; Windows rollback verification remains in the `eShopLegacyMVC.Legacy` build/publish pipeline plus `tools/LegacyIdentityVerifier`, while `eShopLegacyMVC.Test` covers the migrated ASP.NET Core host only.
 
 ## Config & pipeline verification
 - `global.json` enforces SDK 10.0.405 with feature roll-forward and prevents unapproved preview SDKs.
@@ -165,9 +165,9 @@ No additional `eShopLegacyMVC.Legacy.Test` or `eShopLegacyMVC.Legacy.Identity` p
 The studio-managed `test_diff` artifact `art_01MA4ZYB55VN9XFF237X74QQZZ` (commit `1e5ec49850ab8e3eabb5aa378dd9bbc4d7e3aa04`) still records the earlier full CI log set, including warnings (`CS8602`, `ASPDEPR004`, `ASPDEPR008`, `SYSLIB0060`) that predate this run. They remain relevant background until the owner wave resolves them.
 
 ### Schema deployment ownership/order
-- **Catalog database:** Ops owns `CatalogSchemaDeploymentJob`, which applies additive SQL bundles ahead of binary deployments. Both hosts perform DML only; EF6/EF Core initializers remain disabled and no runtime migration or `EnsureCreated` is enabled.
+- **Catalog database:** Ops owns `CatalogSchemaDeploymentJob`, which applies additive SQL bundles ahead of binary deployments. Both hosts perform DML only; the legacy EF6 schema initializers remain disabled, while the ASP.NET Core host’s `CatalogInitializationHostedService` still performs DML seeding without calling `Migrate`/`EnsureCreated`.
 - **SQL cache / session:** The cache schema is provisioned by the DBA/Ops team, with the application limited to DML. Session databases for tests must be created and dropped by approved automation per run (`ESHOP_SESSION_TEST_SQL_CONNECTION_STRING`).
-- **Identity schema:** The previously approved Identity schema owner remains responsible for DDL; the upgraded host consumes it via the sanctioned connection and shared Data Protection keys/certs.
+- **Identity schema:** The Identity schema owner/runbook remains operator-controlled and unconfirmed for this run; the next secret-backed execution must cite the specific owner approval while reusing the sanctioned connection and shared Data Protection keys/certs.
 - **Backups / PITR:** Ops retains responsibility for PITR-capable backups prior to catalog deployments; no new receipts were captured in this run and must be refreshed with the next secret-backed execution.
 
 ## Admission evidence outstanding
