@@ -72,15 +72,6 @@ namespace eShopLegacy.Shared.Tests
             private static string ReadAllUtf8(Stream stream)
             {
                 var originalPosition = stream.CanSeek ? stream.Position : 0;
-    #if NETFRAMEWORK
-                using var copy = new MemoryStream();
-                stream.CopyTo(copy);
-                if (stream.CanSeek)
-                {
-                    stream.Seek(originalPosition, SeekOrigin.Begin);
-                }
-                return Encoding.UTF8.GetString(copy.ToArray());
-    #else
                 using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
                 var payload = reader.ReadToEnd();
                 if (stream.CanSeek)
@@ -88,7 +79,6 @@ namespace eShopLegacy.Shared.Tests
                     stream.Seek(originalPosition, SeekOrigin.Begin);
                 }
                 return payload;
-    #endif
             }
     }
 }

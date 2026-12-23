@@ -34,11 +34,7 @@ public sealed class ServiceBusIntegrationTests
             ReceiveMode = ServiceBusReceiveMode.PeekLock
         });
 
-#if NET472
-        using var publisher = new ServiceBusCatalogItemQueuePublisher(options);
-#else
         await using var publisher = new ServiceBusCatalogItemQueuePublisher(options);
-#endif
         var item = new CatalogItem
         {
             Id = TestRandom.NextPositiveInt(),

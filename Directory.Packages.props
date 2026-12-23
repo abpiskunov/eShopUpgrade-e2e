@@ -1,14 +1,9 @@
 <Project>
   <PropertyGroup>
-    <_IsLegacyMvcWap Condition="'$(MSBuildProjectName)' == 'eShopLegacyMVC' and $([System.String]::Copy('$(MSBuildProjectDirectory)').ToLowerInvariant().Contains('eshoplegacymvc.legacy'))">true</_IsLegacyMvcWap>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="(('$(MSBuildProjectName)' == 'eShopLegacyMVC' and '$(_IsLegacyMvcWap)' != 'true') or '$(MSBuildProjectName)' == 'eShopLegacy.Common' or '$(MSBuildProjectName)' == 'eShopLegacy.Utilities' or '$(MSBuildProjectName)' == 'eShopLegacy.Shared.Tests' or '$(MSBuildProjectName)' == 'eShopLegacy.ProviderIntegrationTests' or '$(MSBuildProjectName)' == 'eShopLegacyMVC.Host.Tests' or '$(MSBuildProjectName)' == 'eShopLegacyMVC.Test')">
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageVersion Include="System.Text.Json" Version="8.0.5" />
     <PackageVersion Include="Azure.Messaging.ServiceBus" Version="7.20.1" />
     <PackageVersion Include="Azure.Identity" Version="1.14.2" />
     <PackageVersion Include="Azure.Storage.Blobs" Version="12.21.0" />
@@ -24,8 +19,6 @@
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="8.0.5" />
     <PackageVersion Include="Microsoft.Data.SqlClient" Version="6.1.4" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.0" />
-    <PackageVersion Include="EntityFramework" Version="6.4.4" />
-    <PackageVersion Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" />
     <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="7.7.1" />
     <PackageVersion Include="System.IdentityModel.Tokens.Jwt" Version="7.7.1" />
     <PackageVersion Include="MSTest.TestAdapter" Version="3.2.2" />

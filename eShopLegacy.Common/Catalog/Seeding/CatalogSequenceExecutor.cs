@@ -1,51 +1,3 @@
-#if NET472
-using System;
-using System.Data.Entity;
-using System.Linq;
-
-namespace eShopLegacy.Catalog.Seeding;
-
-public static class CatalogSequenceExecutor
-{
-    public static int FetchNextValue(Database database, string sequenceName)
-    {
-        if (database == null)
-        {
-            throw new ArgumentNullException(nameof(database));
-        }
-
-        if (string.IsNullOrWhiteSpace(sequenceName))
-        {
-            throw new ArgumentException("Sequence name is required.", nameof(sequenceName));
-        }
-
-        var query = database.SqlQuery<long>($"SELECT NEXT VALUE FOR {Qualify(sequenceName)}");
-        return ConvertToInt(query.Single(), sequenceName);
-    }
-
-    private static string Qualify(string sequenceName)
-    {
-        return sequenceName.Contains(".")
-            ? sequenceName
-            : $"[dbo].[{sequenceName}]";
-    }
-
-    private static int ConvertToInt(long value, string sequenceName)
-    {
-        if (value > int.MaxValue)
-        {
-            throw new OverflowException("Sequence allocation would exceed the maximum Int32 value.");
-        }
-
-        if (value < int.MinValue)
-        {
-            throw new OverflowException($"Sequence {sequenceName} returned a negative value outside Int32 range.");
-        }
-
-        return (int)value;
-    }
-}
-#else
 using System;
 using System.Data;
 using System.Data.Common;
@@ -140,4 +92,3 @@ public static class CatalogSequenceExecutor
         return (int)value;
     }
 }
-#endif

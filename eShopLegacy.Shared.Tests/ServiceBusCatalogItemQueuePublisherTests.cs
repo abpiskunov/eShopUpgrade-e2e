@@ -98,9 +98,7 @@ namespace eShopLegacy.Shared.Tests
             {
             }
 
-#if !NET472
             public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-#endif
         }
     }
 }

@@ -16,6 +16,17 @@ namespace eShopLegacyMVC.Host.Tests.Storage;
 public class PicControllerTests
 {
     [TestMethod]
+    public void DefaultPictures_AreAvailableForBlobTransfer()
+    {
+        for (var index = 1; index <= 12; index++)
+        {
+            Assert.IsTrue(new FileInfo(GetDefaultPicturePath($"{index}.png")).Length > 0);
+        }
+
+        Assert.IsTrue(new FileInfo(GetDefaultPicturePath("dummy.png")).Length > 0);
+    }
+
+    [TestMethod]
     public async Task PicRoute_ReturnsStoredBytesForCatalogItem()
     {
         using var factory = new StorageHostApplicationFactory();
@@ -71,8 +82,7 @@ public class PicControllerTests
 
     private static async Task<byte[]> SeedDefaultPictureAsync(StorageHostApplicationFactory factory, string fileName)
     {
-        var basePath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../.."));
-        var absolutePath = Path.Combine(basePath, "eShopLegacyMVC.Legacy", "Pics", fileName);
+        var absolutePath = GetDefaultPicturePath(fileName);
 
         Assert.IsTrue(File.Exists(absolutePath), $"Expected legacy picture at {absolutePath}.");
 
@@ -80,6 +90,12 @@ public class PicControllerTests
         await using var stream = new MemoryStream(bytes);
         await factory.Environment.UploadPictureAsync(fileName, "image/png", stream);
         return bytes;
+    }
+
+    private static string GetDefaultPicturePath(string fileName)
+    {
+        var basePath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../.."));
+        return Path.Combine(basePath, "eShopLegacyMVC", "Setup", "Pics", fileName);
     }
 
     private sealed class EmptyCatalogService : ICatalogService
