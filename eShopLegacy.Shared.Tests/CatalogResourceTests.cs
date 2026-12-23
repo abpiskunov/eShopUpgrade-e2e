@@ -30,26 +30,6 @@ public class CatalogResourceTests
         AssertSequenceScript(CatalogSequenceScripts.CatalogType, "[dbo].[catalog_type_hilo]", "dbo.catalog_type_hilo");
     }
 
-    [TestMethod]
-    public void CatalogSequenceInstaller_StripsUseStatements()
-    {
-#if NET472
-        var installer = Type.GetType("eShopLegacy.Catalog.Seeding.CatalogSequenceInstaller, eShopLegacy.Common", throwOnError: false);
-        Assert.IsNotNull(installer, "CatalogSequenceInstaller type could not be loaded.");
-        var normalize = installer.GetMethod("NormalizeScript", BindingFlags.NonPublic | BindingFlags.Static);
-        Assert.IsNotNull(normalize, "NormalizeScript helper is missing.");
-
-        var script = "USE [MyDb]\r\nCREATE SEQUENCE [dbo].[catalog_hilo]";
-        var normalized = (string?)normalize.Invoke(null, new object[] { script });
-
-        Assert.IsNotNull(normalized);
-        Assert.IsFalse(normalized.Contains("USE", StringComparison.OrdinalIgnoreCase));
-        StringAssert.Contains(normalized, "CREATE SEQUENCE");
-#else
-        Assert.Inconclusive("Sequence installer is only available for the EF6 target.");
-#endif
-    }
-
     private static void AssertHasBytes(Stream? stream)
     {
         Assert.IsNotNull(stream);

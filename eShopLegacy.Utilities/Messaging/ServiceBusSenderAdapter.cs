@@ -6,10 +6,7 @@ using eShopLegacy.Common.Messaging;
 
 namespace eShopLegacy.Utilities.Messaging
 {
-    internal interface IServiceBusMessageSender : IDisposable
-#if !NET472
-        , IAsyncDisposable
-#endif
+    internal interface IServiceBusMessageSender : IDisposable, IAsyncDisposable
     {
         Task SendAsync(ServiceBusMessage message, CancellationToken cancellationToken);
     }
@@ -33,21 +30,14 @@ namespace eShopLegacy.Utilities.Messaging
 
         public void Dispose()
         {
-#if NET472
-            _sender.CloseAsync().GetAwaiter().GetResult();
-            _client.DisposeAsync().AsTask().GetAwaiter().GetResult();
-#else
             _sender.DisposeAsync().AsTask().GetAwaiter().GetResult();
             _client.DisposeAsync().AsTask().GetAwaiter().GetResult();
-#endif
         }
 
-#if !NET472
         public async ValueTask DisposeAsync()
         {
             await _sender.DisposeAsync().ConfigureAwait(false);
             await _client.DisposeAsync().ConfigureAwait(false);
         }
-#endif
     }
 }

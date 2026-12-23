@@ -1,3 +1,9 @@
+# Retirement notice
+
+The MVC5 rollback app, its verifier, and the net472 targets have been retired.
+The legacy rollback steps below no longer apply. Default catalog pictures now
+live in `eShopLegacyMVC/Setup/Pics` for Blob transfer.
+
 # Core production handoff
 
 `eShopLegacyMVC` is the .NET 10 entry point; `eShopLegacyMVC.Legacy` and
