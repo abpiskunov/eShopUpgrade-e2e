@@ -12,6 +12,28 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace eShopLegacyMVC.Host.Tests;
 
 [TestClass]
+public sealed class LegacyPasswordHasherTests
+{
+    [TestMethod]
+    public void HashesAreCompatibleWithIdentityV2()
+    {
+        const string password = "Passw0rd!";
+        var hasher = new Microsoft.AspNetCore.Identity.PasswordHasher<object>(
+            Microsoft.Extensions.Options.Options.Create(new Microsoft.AspNetCore.Identity.PasswordHasherOptions
+            {
+                CompatibilityMode = Microsoft.AspNetCore.Identity.PasswordHasherCompatibilityMode.IdentityV2
+            }));
+        var user = new object();
+
+        var hash = LegacyPasswordHasher.Hash(password);
+        Assert.AreEqual(Microsoft.AspNetCore.Identity.PasswordVerificationResult.Success,
+            hasher.VerifyHashedPassword(user, hash, password));
+        Assert.IsTrue(LegacyPasswordHasher.Verify(hasher.HashPassword(user, password), password));
+        Assert.IsFalse(LegacyPasswordHasher.Verify(hash, "incorrect"));
+    }
+}
+
+[TestClass]
 [DoNotParallelize]
 public sealed class IdentitySqlCompatibilityTests
 {

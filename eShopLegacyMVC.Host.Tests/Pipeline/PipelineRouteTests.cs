@@ -8,7 +8,9 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace eShopLegacyMVC.Host.Tests.Pipeline;
@@ -72,7 +74,7 @@ public sealed class ProductionErrorPipelineTests
     public async Task FailingPostReExecutesProductionErrorView()
     {
         using var server = CreateServer();
-        using var client = server.CreateClient();
+        using var client = server.GetTestClient();
         using var response = await client.PostAsync("/pipeline-throw", new StringContent(string.Empty));
 
         Assert.AreEqual(HttpStatusCode.InternalServerError, response.StatusCode);
@@ -86,7 +88,7 @@ public sealed class ProductionErrorPipelineTests
     public async Task ErrorEndpointAcceptsPostWithoutAntiforgeryToken()
     {
         using var server = CreateServer();
-        using var client = server.CreateClient();
+        using var client = server.GetTestClient();
         using var response = await client.PostAsync("/error", new StringContent(string.Empty));
 
         Assert.AreEqual(HttpStatusCode.InternalServerError, response.StatusCode);
@@ -96,15 +98,16 @@ public sealed class ProductionErrorPipelineTests
     public async Task NormalPostStillRequiresAntiforgeryToken()
     {
         using var server = CreateServer();
-        using var client = server.CreateClient();
+        using var client = server.GetTestClient();
         using var response = await client.PostAsync("/pipeline-guarded", new StringContent(string.Empty));
 
         Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
-    private static Microsoft.AspNetCore.TestHost.TestServer CreateServer()
+    private static IHost CreateServer()
     {
-        var builder = new Microsoft.AspNetCore.Hosting.WebHostBuilder()
+        var builder = new HostBuilder().ConfigureWebHost(web => web
+            .UseTestServer()
             .UseEnvironment("Production")
             .UseContentRoot(Path.GetFullPath("../../../../eShopLegacyMVC", AppContext.BaseDirectory))
             .ConfigureServices(services =>
@@ -134,9 +137,11 @@ public sealed class ProductionErrorPipelineTests
                     endpoints.MapControllers();
                     endpoints.MapControllerRoute("default", "{controller=Catalog}/{action=Index}/{id?}");
                 });
-            });
+            }));
 
-        return new Microsoft.AspNetCore.TestHost.TestServer(builder);
+        var host = builder.Build();
+        host.Start();
+        return host;
     }
 }
 
