@@ -60,7 +60,6 @@ internal static class LegacyPasswordHasher
 
     private static byte[] GenerateSubKey(string password, byte[] salt)
     {
-        using var deriveBytes = new Rfc2898DeriveBytes(password, salt, IterationCount, HashAlgorithmName.SHA1);
-        return deriveBytes.GetBytes(SubKeyLength);
+        return Rfc2898DeriveBytes.Pbkdf2(password, salt, IterationCount, HashAlgorithmName.SHA1, SubKeyLength);
     }
 }
