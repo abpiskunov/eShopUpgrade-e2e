@@ -13,21 +13,6 @@ namespace eShopLegacy.Shared.Tests
             Assert.AreEqual("UA-Shared-Tests", WebHelper.ResolveUserAgent("UA-Shared-Tests"));
         }
 
-#if NETFRAMEWORK
-        [TestMethod]
-        public void UserAgent_ReadsHttpContextValue()
-        {
-            using var handle = WebHelperTestHooks.OverrideFrameworkUserAgent(() => "Framework-UA");
-            Assert.AreEqual("Framework-UA", WebHelper.UserAgent);
-        }
-
-        [TestMethod]
-        public void ResolveUserAgent_FallsBackToHttpContext()
-        {
-            using var handle = WebHelperTestHooks.OverrideFrameworkUserAgent(() => "Framework-UA");
-            Assert.AreEqual("Framework-UA", WebHelper.ResolveUserAgent(null));
-        }
-#else
         [TestMethod]
         public void UserAgent_ThrowsOutsideSystemWeb()
         {
@@ -39,6 +24,5 @@ namespace eShopLegacy.Shared.Tests
         {
             Assert.ThrowsException<InvalidOperationException>(() => WebHelper.ResolveUserAgent(null));
         }
-#endif
     }
 }

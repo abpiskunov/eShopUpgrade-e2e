@@ -18,16 +18,9 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 #nullable enable
 
-#if NET10_0_OR_GREATER
 using eShopLegacy.Catalog.Infrastructure;
 using eShopLegacy.Catalog.Initialization;
 using Microsoft.EntityFrameworkCore;
-#endif
-
-#if NET472
-using System.Data.Entity;
-using eShopLegacy.Catalog.Configuration;
-#endif
 
 namespace eShopLegacy.Shared.Tests.Catalog.Integration;
 
@@ -128,34 +121,10 @@ internal sealed class SqlServerTestDatabase : IAsyncDisposable
         var databaseName = "Catalog" + Guid.NewGuid().ToString("N");
         var masterConnection = container.ConnectionString;
 
-#if NET10_0_OR_GREATER
         await using (var connection = new SqlConnection(masterConnection))
-#else
-        using (var connection = new SqlConnection(masterConnection))
-#endif
         {
             await connection.OpenAsync().ConfigureAwait(false);
-#if NET10_0_OR_GREATER
-#if NET10_0_OR_GREATER
-#if NET10_0_OR_GREATER
-#if NET10_0_OR_GREATER
-#if NET10_0_OR_GREATER
             await using var command = connection.CreateCommand();
-#else
-            using var command = connection.CreateCommand();
-#endif
-#else
-            using var command = connection.CreateCommand();
-#endif
-#else
-            using var command = connection.CreateCommand();
-#endif
-#else
-            using var command = connection.CreateCommand();
-#endif
-#else
-            using var command = connection.CreateCommand();
-#endif
             command.CommandText = $"CREATE DATABASE [{databaseName}]";
             await command.ExecuteNonQueryAsync().ConfigureAwait(false);
         }
@@ -172,17 +141,9 @@ internal sealed class SqlServerTestDatabase : IAsyncDisposable
 
     public async Task ExecuteAsync(string sql)
     {
-#if NET10_0_OR_GREATER
         await using var connection = new SqlConnection(ConnectionString);
-#else
-        using var connection = new SqlConnection(ConnectionString);
-#endif
         await connection.OpenAsync().ConfigureAwait(false);
-#if NET10_0_OR_GREATER
         await using var command = connection.CreateCommand();
-#else
-        using var command = connection.CreateCommand();
-#endif
         command.CommandText = sql;
         command.CommandTimeout = 120;
         await command.ExecuteNonQueryAsync().ConfigureAwait(false);
@@ -190,17 +151,9 @@ internal sealed class SqlServerTestDatabase : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-#if NET10_0_OR_GREATER
         await using var connection = new SqlConnection(_container.ConnectionString);
-#else
-        using var connection = new SqlConnection(_container.ConnectionString);
-#endif
         await connection.OpenAsync().ConfigureAwait(false);
-#if NET10_0_OR_GREATER
         await using var command = connection.CreateCommand();
-#else
-        using var command = connection.CreateCommand();
-#endif
         command.CommandText = $"""
             IF EXISTS (SELECT 1 FROM sys.databases WHERE name = @name)
             BEGIN
@@ -239,11 +192,7 @@ internal static class CatalogStateSnapshot
 {
     public static async Task<CatalogState> CaptureAsync(string connectionString)
     {
-#if NET10_0_OR_GREATER
         await using var connection = new SqlConnection(connectionString);
-#else
-        using var connection = new SqlConnection(connectionString);
-#endif
         await connection.OpenAsync().ConfigureAwait(false);
 
         var brands = await ReadCollectionAsync(connection, """
@@ -280,20 +229,12 @@ internal static class CatalogStateSnapshot
         string sql,
         Func<SqlDataReader, T> projector)
     {
-#if NET10_0_OR_GREATER
         await using var command = connection.CreateCommand();
-#else
-        using var command = connection.CreateCommand();
-#endif
         command.CommandText = sql;
         command.CommandTimeout = 60;
 
         var results = new List<T>();
-#if NET10_0_OR_GREATER
         await using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
-#else
-        using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
-#endif
         while (await reader.ReadAsync().ConfigureAwait(false))
         {
             results.Add(projector(reader));
@@ -342,11 +283,7 @@ internal sealed record CatalogMetadataSnapshot(
 {
     public static async Task<CatalogMetadataSnapshot> CaptureAsync(string connectionString)
     {
-#if NET10_0_OR_GREATER
         await using var connection = new SqlConnection(connectionString);
-#else
-        using var connection = new SqlConnection(connectionString);
-#endif
         await connection.OpenAsync().ConfigureAwait(false);
 
         var columns = await ReadColumnsAsync(connection).ConfigureAwait(false);
@@ -374,20 +311,12 @@ internal sealed record CatalogMetadataSnapshot(
             ORDER BY t.name, c.column_id;
             """;
 
-#if NET10_0_OR_GREATER
         await using var command = connection.CreateCommand();
-#else
-        using var command = connection.CreateCommand();
-#endif
         command.CommandText = sql;
         command.CommandTimeout = 60;
 
         var results = new List<ColumnMetadata>();
-#if NET10_0_OR_GREATER
         await using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
-#else
-        using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
-#endif
         while (await reader.ReadAsync().ConfigureAwait(false))
         {
             results.Add(new ColumnMetadata(
@@ -427,20 +356,12 @@ internal sealed record CatalogMetadataSnapshot(
             ORDER BY fk.name;
             """;
 
-#if NET10_0_OR_GREATER
         await using var command = connection.CreateCommand();
-#else
-        using var command = connection.CreateCommand();
-#endif
         command.CommandText = sql;
         command.CommandTimeout = 60;
 
         var results = new List<ForeignKeyMetadata>();
-#if NET10_0_OR_GREATER
         await using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
-#else
-        using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
-#endif
         while (await reader.ReadAsync().ConfigureAwait(false))
         {
             results.Add(new ForeignKeyMetadata(
@@ -476,20 +397,12 @@ internal sealed record CatalogMetadataSnapshot(
             ORDER BY name;
             """;
 
-#if NET10_0_OR_GREATER
         await using var command = connection.CreateCommand();
-#else
-        using var command = connection.CreateCommand();
-#endif
         command.CommandText = sql;
         command.CommandTimeout = 60;
 
         var results = new List<SequenceMetadata>();
-#if NET10_0_OR_GREATER
         await using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
-#else
-        using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
-#endif
         while (await reader.ReadAsync().ConfigureAwait(false))
         {
             results.Add(new SequenceMetadata(
@@ -508,7 +421,6 @@ internal sealed record CatalogMetadataSnapshot(
     }
 }
 
-#if NET10_0_OR_GREATER
 internal static class CatalogTestHelpers
 {
     public static DbContextOptions<CatalogDbContext> CreateOptions(string connectionString) =>
@@ -536,45 +448,6 @@ internal static class CatalogTestHelpers
             });
     }
 }
-#endif
-
-#if NET472
-internal sealed class LegacyCatalogDbContext : DbContext
-{
-    public LegacyCatalogDbContext(string connectionString)
-        : base(connectionString)
-    {
-    }
-
-    public DbSet<CatalogItem> CatalogItems => Set<CatalogItem>();
-    public DbSet<CatalogBrand> CatalogBrands => Set<CatalogBrand>();
-    public DbSet<CatalogType> CatalogTypes => Set<CatalogType>();
-
-    protected override void OnModelCreating(DbModelBuilder modelBuilder)
-    {
-        base.OnModelCreating(modelBuilder);
-        CatalogModelConfiguration.Configure(modelBuilder);
-    }
-}
-
-internal static class LegacyCatalogTestHelpers
-{
-    public static LegacyCatalogDbContext CreateContext(string connectionString) =>
-        new(connectionString);
-
-    public static CatalogDataSeeder CreateSeeder(
-        CatalogSeedOptions? options = null,
-        ICatalogSeedFileProvider? provider = null,
-        ICatalogPictureSink? pictureSink = null)
-    {
-        return new CatalogDataSeeder(
-            options ?? new CatalogSeedOptions(),
-            provider ?? EmbeddedCatalogSeedFileProvider.Instance,
-            pictureSink ?? NullCatalogPictureSink.Instance,
-            new CatalogItemHiLoSequence());
-    }
-}
-#endif
 
 internal sealed class NullCatalogPictureSink : ICatalogPictureSink
 {
