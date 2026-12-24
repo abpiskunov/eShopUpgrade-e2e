@@ -72,7 +72,7 @@ public class PicControllerTests
     private static async Task<byte[]> SeedDefaultPictureAsync(StorageHostApplicationFactory factory, string fileName)
     {
         var basePath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../.."));
-        var absolutePath = Path.Combine(basePath, "eShopLegacyMVC.Legacy", "Pics", fileName);
+        var absolutePath = Path.Combine(basePath, "eShopLegacyMVC.Host.Tests", "TestAssets", "Pics", fileName);
 
         Assert.IsTrue(File.Exists(absolutePath), $"Expected legacy picture at {absolutePath}.");
 

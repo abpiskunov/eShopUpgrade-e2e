@@ -1,4 +1,3 @@
-#if !NETFRAMEWORK
 #nullable enable
 using System;
 
@@ -13,4 +12,3 @@ namespace eShopLegacy.Utilities
         }
     }
 }
-#endif

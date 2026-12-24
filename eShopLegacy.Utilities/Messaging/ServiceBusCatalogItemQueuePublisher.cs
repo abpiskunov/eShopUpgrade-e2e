@@ -8,10 +8,7 @@ using eShopLegacyMVC.Models;
 
 namespace eShopLegacy.Utilities.Messaging
 {
-    public sealed class ServiceBusCatalogItemQueuePublisher : ICatalogItemQueuePublisher, IDisposable
-#if !NET472
-        , IAsyncDisposable
-#endif
+    public sealed class ServiceBusCatalogItemQueuePublisher : ICatalogItemQueuePublisher, IDisposable, IAsyncDisposable
     {
         private readonly IServiceBusMessageSender _sender;
         private readonly string _subject;
@@ -60,11 +57,9 @@ namespace eShopLegacy.Utilities.Messaging
             _sender.Dispose();
         }
 
-#if !NET472
         public ValueTask DisposeAsync()
         {
             return _sender.DisposeAsync();
         }
-#endif
     }
 }

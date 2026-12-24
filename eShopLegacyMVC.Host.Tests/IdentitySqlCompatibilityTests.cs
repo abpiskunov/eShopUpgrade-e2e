@@ -60,30 +60,6 @@ public sealed class IdentitySqlCompatibilityTests
     }
 
     [TestMethod]
-    public async Task LegacyVerifierAcceptsCoreGeneratedHashes()
-    {
-        SkipIfUnsupported();
-        await using var database = IdentitySqlDatabase.Create(InstanceName);
-
-        using var factory = new SqlServerHostApplicationFactory(database.ConnectionString);
-        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true });
-
-        var token = await AntiForgeryTokenExtractor.ExtractAsync(client, "/Account/Register");
-        var password = "Passw0rd!";
-        var response = await client.PostAsync("/Account/Register", new FormUrlEncodedContent(new Dictionary<string, string>
-        {
-            ["__RequestVerificationToken"] = token,
-            ["Email"] = "coreuser@example.com",
-            ["Password"] = password,
-            ["ConfirmPassword"] = password
-        }));
-
-        Assert.AreEqual(HttpStatusCode.Redirect, response.StatusCode);
-
-        await LegacyIdentityVerifierRunner.VerifyLegacyPasswordAsync(database.ConnectionString, "coreuser@example.com", password);
-    }
-
-    [TestMethod]
     public async Task SchemaMetadataRemainsStableDuringCoreWrites()
     {
         SkipIfUnsupported();
