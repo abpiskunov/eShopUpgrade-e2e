@@ -23,7 +23,7 @@ public static class IdentityServiceCollectionExtensions
 
         services.AddDbContext<LegacyIdentityDbContext>(options =>
         {
-            options.UseSqlServer(connectionString, sql => sql.EnableRetryOnFailure());
+            options.UseSqlServer(connectionString, sql => sql.EnableRetryOnFailure().UseCompatibilityLevel(150));
         });
 
         services.AddIdentityCore<ApplicationUser>(options =>

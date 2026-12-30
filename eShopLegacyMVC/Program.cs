@@ -193,6 +193,7 @@ static void ConfigureCatalogModule(WebApplicationBuilder builder)
         options.UseSqlServer(catalogConnectionString, sql =>
         {
             sql.EnableRetryOnFailure();
+            sql.UseCompatibilityLevel(150);
             if (commandTimeoutSeconds.HasValue && commandTimeoutSeconds.Value > 0)
             {
                 sql.CommandTimeout(commandTimeoutSeconds.Value);

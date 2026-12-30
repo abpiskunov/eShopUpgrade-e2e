@@ -24,7 +24,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.405
+          dotnet-version: 11.0.101
 
       - name: Restore solution
         run: dotnet restore eShopLegacyMVC.sln
@@ -33,7 +33,7 @@ jobs:
         run: dotnet build eShopLegacyMVC.sln --configuration Release --no-restore
 
       - name: Focused host smoke tests
-        run: dotnet test eShopLegacyMVC.Host.Tests/eShopLegacyMVC.Host.Tests.csproj --configuration Release --no-build --framework net10.0 --logger trx --results-directory artifacts/test-results/dev --filter "FullyQualifiedName~ProductionEntryPointTests|FullyQualifiedName~ProductionErrorPipelineTests"
+        run: dotnet test eShopLegacyMVC.Host.Tests/eShopLegacyMVC.Host.Tests.csproj --configuration Release --no-build --framework net11.0 --logger trx --results-directory artifacts/test-results/dev --filter "FullyQualifiedName~ProductionEntryPointTests|FullyQualifiedName~ProductionErrorPipelineTests"
 
       - name: Publish dev TRX
         if: always()
@@ -72,7 +72,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.405
+          dotnet-version: 11.0.101
 
       - name: Restore solution
         run: dotnet restore eShopLegacyMVC.sln
@@ -81,7 +81,7 @@ jobs:
         run: dotnet build eShopLegacyMVC.sln --configuration Release --no-restore
 
       - name: Run full solution tests
-        run: dotnet test eShopLegacyMVC.sln --configuration Release --no-build --framework net10.0 --logger trx --results-directory artifacts/test-results/acceptance
+        run: dotnet test eShopLegacyMVC.sln --configuration Release --no-build --framework net11.0 --logger trx --results-directory artifacts/test-results/acceptance
 
       - name: Enforce integration coverage
         shell: pwsh
